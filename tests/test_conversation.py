@@ -41,8 +41,8 @@ def test_typed_text_is_sent_and_saved(monkeypatch, tmp_path):
     a, hud = _assistant(monkeypatch, FakeProvider(session), store)
     _run(a, during=lambda: a.request_send_text("  oi, meu projeto é Atlas  "))
     assert session.texts == ["oi, meu projeto é Atlas"]
-    assert store.turns() == [{"role": "user", "text": "oi, meu projeto é Atlas", "ts": store.turns()[0]["ts"]}]
-    assert ("chat", "t1-user", "user", "oi, meu projeto é Atlas", True) in hud.calls
+    assert [(t["role"], t["text"], t["via"]) for t in store.turns()] == [("user", "oi, meu projeto é Atlas", "text")]
+    assert ("chat", "t1-user", "user", "oi, meu projeto é Atlas", True, "text") in hud.calls
 
 
 def test_voice_turn_saved_once_with_partials(monkeypatch, tmp_path):
@@ -57,7 +57,8 @@ def test_voice_turn_saved_once_with_partials(monkeypatch, tmp_path):
     _run(a)
     assert [(t["role"], t["text"]) for t in store.turns()] == [
         ("user", "Qual é meu projeto?"), ("assistant", "Seu projeto é o Atlas.")]
-    assert ("chat", "t1-assistant", "assistant", "Seu projeto é o Atlas.", True) in hud.calls
+    assert ("chat", "t1-assistant", "assistant", "Seu projeto é o Atlas.", True, "voice") in hud.calls
+    assert [t["via"] for t in store.turns()] == ["voice", "voice"]
     assert ConversationStore(tmp_path / "c.json").resume_handle == "h-1"   # persistiu no arquivo
 
 
@@ -137,3 +138,99 @@ def test_mic_off_ends_spoken_turn(monkeypatch, tmp_path):
     _run(a, seconds=0.2, during=speak_then_mic_off)
     assert session.audio[-1] == "END"
     assert session.audio.count("END") == 1 and len(session.audio) == 4   # 3 blocos, depois o fim
+
+
+def test_connection_states_in_order(monkeypatch, tmp_path):
+    """Slice 03: a tela sabe se está conectando, conectada ou reconectando."""
+    store = ConversationStore(tmp_path / "c.json")
+    session = FakeSession([])   # o roteiro acaba em 0,4 s e a sessão "cai": backoff de 2 s e reconecta
+    a, hud = _assistant(monkeypatch, FakeProvider(session), store)
+    _run(a, seconds=2.8)
+    states = [c[1] for c in hud.calls if c[0] == "connection"]
+    assert states[:5] == ["connecting", "connected", "reconnecting", "reconnecting", "connected"]
+
+
+def test_rejected_api_key_shows_error(monkeypatch, tmp_path):
+    class BadKey(FakeProvider):
+        @contextlib.asynccontextmanager
+        async def connect(self, **kw):
+            raise ConnectionError("1007 API key not valid. Please pass a valid API key.")
+            yield
+
+    monkeypatch.setattr(app_mod.asyncio, "sleep", _fast_sleep(asyncio.sleep))
+    a, hud = _assistant(monkeypatch, BadKey(None), ConversationStore(tmp_path / "c.json"))
+    _run(a, seconds=0.1)
+    errors = [c for c in hud.calls if c[0] == "connection" and c[1] == "error"]
+    assert errors and "GEMINI_API_KEY" in errors[0][2]
+
+
+def test_old_turns_without_via_still_load(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text('{"version": 1, "resume_handle": "", "turns": ['
+                 '{"role": "user", "text": "oi", "ts": "2026-12-13T10:00:00"}]}', encoding="utf-8")
+    store = ConversationStore(p)
+    assert store.turns() == [{"role": "user", "text": "oi", "ts": "2026-12-13T10:00:00"}]
+    store.add("assistant", "olá", "voice")
+    assert ConversationStore(p).turns()[1]["via"] == "voice"
+
+
+def test_env_file_wins_over_inherited_variables(monkeypatch, tmp_path):
+    """Validação do Slice 03: o terminal herdava cópias antigas e o .env era ignorado."""
+    from elyder.config import load_settings
+    monkeypatch.setenv("GEMINI_API_KEY", "herdada")
+    monkeypatch.setenv("ELYDER_UI_DEV", "0")
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=do-arquivo\nELYDER_UI_DEV=1\n", encoding="utf-8")
+    s = load_settings(tmp_path)
+    assert (s.gemini_api_key, s.ui_dev, s.key_source) == ("do-arquivo", True, ".env")
+
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=\n", encoding="utf-8")   # chave apagada no .env
+    assert load_settings(tmp_path).gemini_api_key == ""
+
+    (tmp_path / ".env").unlink()   # sem .env: vale o ambiente, e o log avisa
+    s = load_settings(tmp_path)
+    assert (s.gemini_api_key, s.key_source, s.env_file) == ("herdada", "ambiente", False)
+
+
+def test_ui_reload_gets_history_and_state_back():
+    """Validação do Slice 03: recarregar a página (Vite) deixava a tela vazia e “Conectando”."""
+    from elyder.gui.bridge import HudBridge
+    from elyder.gui.window import Api
+
+    class Window:
+        def __init__(self):
+            self.js = []
+
+        def evaluate_js(self, js):
+            self.js.append(js)
+
+    class Assistant:
+        def __init__(self, hud):
+            self.hud = hud
+
+        def resync_ui(self):
+            self.hud.set_history([{"role": "user", "text": "oi", "ts": ""}])
+
+    hud = HudBridge()
+    win = Window()
+    hud.attach(win)
+    api = Api(Assistant(hud), hud)
+    hud.connection("connecting")
+    hud.connection("connected")
+    hud.state("idle")
+    api.ready()
+    _wait_for(lambda: len(win.js) >= 3)
+    win.js.clear()
+
+    api.ready()   # a página recarregou
+    _wait_for(lambda: len(win.js) >= 3)
+    sent = " ".join(win.js)
+    assert 'setConnection("connected", "")' in sent and "connecting" not in sent
+    assert 'setState("idle")' in sent and 'setHistory([{"role": "user", "text": "oi"' in sent
+
+
+def _wait_for(cond, timeout=2.0):
+    import time
+    end = time.monotonic() + timeout
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.02)
+    assert cond()

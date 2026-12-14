@@ -93,8 +93,8 @@ def test_turn_drives_hud(monkeypatch, tmp_path, memories):
     assert session.tool_results[0][0] == "recall_memory"
     assert "Marina" in session.tool_results[0][1]["memories"]
     assert any(c[0] == "show_recall" for c in hud.calls)
-    assert ("transcript", "user", "O que falta pro lançamento?", True) in hud.calls
-    assert ("transcript", "assistant", "Falta o design sync.", True) in hud.calls
+    assert ("chat", "t1-user", "user", "O que falta pro lançamento?", True, "voice") in hud.calls
+    assert ("chat", "t1-assistant", "assistant", "Falta o design sync.", True, "voice") in hud.calls
 
 
 def test_root_unwraps_taskgroup_error():

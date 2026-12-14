@@ -9,6 +9,9 @@ data/conversation.tmp
 
 # ambiente e caches
 .venv/
+# dependências e builds do Node, em qualquer pasta
+node_modules/
+dist/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -19,3 +22,6 @@ __pycache__/
 # dados e documentação locais
 data/memories.json
 docs/
+
+# configuração local de ferramentas
+.claude/

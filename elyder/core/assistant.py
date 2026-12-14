@@ -53,7 +53,8 @@ class Assistant:
         self._user = self._asst = ""
         self._new_turn = True
         self._turn_done = False
-        self._turn = 0                       # id do turno: liga as mensagens do painel
+        self._turn = 0                       # id do turno: liga as mensagens da conversa
+        self._via = ""                       # "voice" | "text": como o turno atual começou
         self._user_saved = self._asst_saved = True
         self._got_event = False
 
@@ -88,13 +89,17 @@ class Assistant:
     def _typed(self, text: str) -> None:
         if self.speaker.playing:
             self.speaker.clear()   # digitar por cima interrompe, como falar por cima
-        self._start_turn()
+        self._start_turn("text")
         self._user = text
         self._save_user()
-        self.hud.transcript("user", text, True)
-        self.hud.chat(self._id("user"), "user", text, True)
+        self.hud.chat(self._id("user"), "user", text, True, self._via)
         self._set_state("thinking")
         self._texts.put_nowait(text)
+
+    def resync_ui(self) -> None:
+        """A interface recarregou (Vite em dev, F5): manda a conversa salva de novo.
+        Uma resposta ainda em andamento volta quando o turno terminar."""
+        self.hud.set_history(self.conversation.turns())
 
     def request_stop(self) -> None:
         """Chamado quando a janela fecha (thread da GUI)."""
@@ -105,7 +110,6 @@ class Assistant:
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._main = asyncio.current_task()
-        self.hud.set_memories(self.memory.all())
         self.hud.set_history(self.conversation.turns())
         self.hud.state("idle")
         self.speaker.start()
@@ -113,9 +117,11 @@ class Assistant:
         log.info("microfone: %s", self.mic.name)
         pump = asyncio.create_task(self._level_pump())
         delay = 1.0
+        dropped = False   # já caiu uma vez: a próxima tentativa é "reconectando"
         try:
             while True:
                 opened = self._loop.time()
+                self.hud.connection("reconnecting" if dropped else "connecting")
                 handle = self.conversation.resume_handle
                 self._got_event = False
                 try:
@@ -124,9 +130,16 @@ class Assistant:
                         tools=self.actions.specs, resume_handle=handle,
                     ) as session:
                         log.info("sessão de voz aberta (%s)", "retomada" if handle else "nova, com histórico")
+                        self.hud.connection("connected")
                         await self._session(session)
                 except Exception as e:  # queda de rede, fim de conexão, handle expirado, etc.
                     err = _root(e)
+                    dropped = True
+                    if "api key" in str(err).lower():
+                        self.hud.connection("error", "A chave GEMINI_API_KEY foi recusada. "
+                                                     "Confira o arquivo .env e reinicie o Elyder.")
+                    else:
+                        self.hud.connection("reconnecting")
                     log.warning("sessão caiu após %.0fs: %s: %s", self._loop.time() - opened,
                                 type(err).__name__, err, exc_info=log.isEnabledFor(logging.DEBUG) and err)
                     if handle and not self._got_event:
@@ -211,10 +224,9 @@ class Assistant:
         match ev:
             case UserTranscript(text, finished):
                 if self._new_turn:
-                    self._start_turn()
+                    self._start_turn("voice")
                 self._user += text
-                self.hud.transcript("user", self._user.strip(), finished)
-                self.hud.chat(self._id("user"), "user", self._user.strip(), finished)
+                self.hud.chat(self._id("user"), "user", self._user.strip(), finished, self._via)
                 if finished:
                     self._save_user()
                 self._set_state("thinking" if finished else "listening")
@@ -226,16 +238,14 @@ class Assistant:
                 self.speaker.write(pcm)
                 self._turn_done = False
                 if self._state != "speaking":
-                    self.hud.transcript("user", self._user.strip(), True)
-                    self.hud.chat(self._id("user"), "user", self._user.strip(), True)
+                    self.hud.chat(self._id("user"), "user", self._user.strip(), True, self._via)
                     self._save_user()
                     self._set_state("speaking")
             case AssistantTranscript(text, _):
                 self._save_user()
                 self._asst += text
                 self._asst_saved = False
-                self.hud.transcript("assistant", self._asst.strip(), False)
-                self.hud.chat(self._id("assistant"), "assistant", self._asst.strip(), False)
+                self.hud.chat(self._id("assistant"), "assistant", self._asst.strip(), False, self._via)
             case Interrupted():
                 self.speaker.clear()
                 self._save_assistant()   # o que já foi dito fica no histórico
@@ -244,7 +254,6 @@ class Assistant:
             case TurnComplete():
                 self._save_user()
                 self._save_assistant()
-                self.hud.transcript("assistant", self._asst.strip(), True)
                 self._turn_done = True
                 self._new_turn = True
 
@@ -252,25 +261,25 @@ class Assistant:
     def _id(self, role: str) -> str:
         return f"t{self._turn}-{role}"
 
-    def _start_turn(self) -> None:
+    def _start_turn(self, via: str) -> None:
         self._save_user()
         self._save_assistant()   # turno anterior interrompido sem TurnComplete
         self._turn += 1
+        self._via = via
         self._user = self._asst = ""
         self._user_saved = self._asst_saved = False
         self._new_turn = False
-        self.hud.transcript("assistant", "")
 
     def _save_user(self) -> None:
         if not self._user_saved and self._user.strip():
             self._user_saved = True
-            self.conversation.add("user", self._user)
+            self.conversation.add("user", self._user, self._via)
 
     def _save_assistant(self) -> None:
         if not self._asst_saved and self._asst.strip():
             self._asst_saved = True
-            self.conversation.add("assistant", self._asst)
-            self.hud.chat(self._id("assistant"), "assistant", self._asst.strip(), True)
+            self.conversation.add("assistant", self._asst, self._via)
+            self.hud.chat(self._id("assistant"), "assistant", self._asst.strip(), True, self._via)
 
     # ---- nível de áudio e fim da fala ----
     async def _level_pump(self) -> None:
@@ -280,7 +289,6 @@ class Assistant:
                 self.hud.set_level(self.speaker.level)
             elif self._state == "speaking" and self._turn_done:
                 self._turn_done = False
-                self.hud.dim_recall()
                 self._set_state("listening" if self._mic_on else "idle")
             elif self._mic_on and self._state == "listening":
                 self.hud.set_level(self.mic.level)

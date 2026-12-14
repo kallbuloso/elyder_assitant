@@ -38,13 +38,16 @@ class ConversationStore:
         return self._handle
 
     # ---- escrita ----
-    def add(self, role: str, text: str) -> None:
+    def add(self, role: str, text: str, via: str = "") -> None:
+        """`via`: "voice" ou "text" — como o turno aconteceu (vazio em turnos antigos)."""
         text = text.strip()
         if not text:
             return
+        turn = {"role": role, "text": text, "ts": datetime.now().isoformat(timespec="seconds")}
+        if via:
+            turn["via"] = via
         with self._lock:
-            self._turns.append({"role": role, "text": text,
-                                "ts": datetime.now().isoformat(timespec="seconds")})
+            self._turns.append(turn)
             del self._turns[:-MAX_TURNS]
             self._save()
 
@@ -62,7 +65,8 @@ class ConversationStore:
         try:
             raw: Any = json.loads(self.path.read_text(encoding="utf-8"))
             turns = raw.get("turns", [])
-            self._turns = [{"role": str(t["role"]), "text": str(t["text"]), "ts": str(t.get("ts", ""))}
+            self._turns = [{"role": str(t["role"]), "text": str(t["text"]), "ts": str(t.get("ts", "")),
+                            **({"via": str(t["via"])} if t.get("via") else {})}
                            for t in turns if t.get("role") in ("user", "assistant") and t.get("text")]
             self._handle = str(raw.get("resume_handle") or "") or None
         except Exception as e:  # arquivo corrompido não pode derrubar o app

@@ -41,10 +41,18 @@ def main() -> None:
         return mic_test()
     settings = load_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(name)s %(message)s")
-    if not settings.gemini_api_key:
-        sys.exit("Defina GEMINI_API_KEY no .env (veja .env.example).")
-
+    log = logging.getLogger("elyder")
+    if not settings.env_file:
+        log.warning("sem .env na pasta do projeto; usando só variáveis de ambiente")
+    if settings.key_source == "ambiente":
+        log.warning("GEMINI_API_KEY veio de uma variável de ambiente (terminal ou Windows), não do .env")
     hud = HudBridge()
+    if not settings.gemini_api_key:
+        log.error("GEMINI_API_KEY ausente no .env")
+        return window.run(settings, None, hud, error=(
+            "Falta a chave GEMINI_API_KEY. Copie o arquivo .env.example para .env, "
+            "preencha a chave (aistudio.google.com/apikey) e abra o Elyder de novo."))
+
     provider = GeminiLiveProvider(api_key=settings.gemini_api_key, model=settings.model, voice=settings.voice)
     assistant = Assistant(
         provider, FakeMemory(settings.data_dir / "memories.json"), hud,

@@ -21,17 +21,23 @@ class HudBridge:
         self._q: queue.Queue[str] = queue.Queue()
         self._level: float | None = None
         self._ready = threading.Event()
+        self._sticky: dict[str, str] = {}   # último setState/setConnection, para repor após recarga
         threading.Thread(target=self._pump, name="hud-bridge", daemon=True).start()
 
     def attach(self, window: Any) -> None:
         self._window = window
 
     def mark_ready(self) -> None:
+        """A interface carregou. Se já tinha carregado antes (recarga do Vite, F5), a página
+        voltou vazia: repõe o último estado de voz e de conexão."""
+        if self._ready.is_set():
+            for js in list(self._sticky.values()):
+                self._q.put(js)
         self._ready.set()
 
     # ---- API de alto nível ----
     def state(self, s: str) -> None:
-        self._call("setState", s)
+        self._call("setState", s, sticky=True)
 
     def set_level(self, v: float) -> None:
         self._level = v
@@ -39,12 +45,21 @@ class HudBridge:
     def transcript(self, role: str, text: str, final: bool = True) -> None:
         self._call("transcript", role, text, final)
 
-    def chat(self, msg_id: str, role: str, text: str, final: bool = True) -> None:
-        """Cria ou atualiza uma mensagem do painel de chat (mesmo id = mesma bolha)."""
-        self._call("chat", msg_id, role, text, final)
+    def chat(self, msg_id: str, role: str, text: str, final: bool = True, via: str = "") -> None:
+        """Cria ou atualiza uma mensagem da conversa (mesmo id = mesma mensagem)."""
+        self._call("chat", msg_id, role, text, final, via)
 
     def set_history(self, turns: list[dict[str, str]]) -> None:
-        self._call("setHistory", [{"role": t["role"], "text": t["text"], "ts": t.get("ts", "")} for t in turns])
+        self._call("setHistory", [{"role": t["role"], "text": t["text"], "ts": t.get("ts", ""),
+                                   "via": t.get("via", "")} for t in turns])
+
+    def connection(self, state: str, detail: str = "") -> None:
+        """connecting | connected | reconnecting | error"""
+        self._call("setConnection", state, detail, sticky=True)
+
+    def notify(self, kind: str, text: str, title: str = "") -> None:
+        """Aviso pontual (success | warning | error | info)."""
+        self._call("notify", kind, text, title)
 
     def set_memories(self, items: list[MemoryItem]) -> None:
         angles: dict[str, int] = {}
@@ -71,9 +86,12 @@ class HudBridge:
         self._call("dimRecall")
 
     # ---- internos ----
-    def _call(self, fn: str, *args: Any) -> None:
+    def _call(self, fn: str, *args: Any, sticky: bool = False) -> None:
         js_args = ", ".join(json.dumps(a, ensure_ascii=False) for a in args)
-        self._q.put(f"window.hud && window.hud.{fn}({js_args})")
+        js = f"window.hud && window.hud.{fn}({js_args})"
+        if sticky:
+            self._sticky[fn] = js
+        self._q.put(js)
 
     def _pump(self) -> None:
         self._ready.wait()

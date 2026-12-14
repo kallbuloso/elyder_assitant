@@ -1,0 +1,2 @@
+# o frontend usa LF (Prettier); sem isto o autocrlf do Windows entrega CRLF
+frontend/** text=auto eol=lf

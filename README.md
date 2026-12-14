@@ -1,8 +1,8 @@
 # Elyder
 
-Assistente de voz desktop com HUD orbital e painel de conversa: você fala ou
-digita, ele responde em voz, mostra no HUD quais memórias usou e lembra da conversa
-entre uma abertura e outra. A estrutura conversacional segue a do Jarvis, portada para os contratos daqui.
+Assistente de voz desktop: você fala ou digita, ele responde em voz e lembra da
+conversa entre uma abertura e outra. A interface é uma conversa no centro, com o orb
+de voz junto do campo de mensagem. A estrutura conversacional segue a do Jarvis, portada para os contratos daqui.
 
 ```text
 microfone / texto ─► Assistant ─► VoiceProvider (Gemini Live) ─► alto-falante
@@ -10,7 +10,7 @@ microfone / texto ─► Assistant ─► VoiceProvider (Gemini Live) ─► alt
                        │  │  └── recall_memory ─► MemoryProvider (fake → Sofias Memory)
                        │  └───── ConversationStore (data/conversation.json: turnos + handle)
                        ▼
-                  HudBridge ─► window.hud.* (ui/hud.html: HUD + painel de chat, pywebview)
+                  HudBridge ─► window.hud.* ─► frontend/ (Vue 3 + Vite, dentro do pywebview)
 ```
 
 ## Rodar (Windows)
@@ -22,15 +22,24 @@ py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env      # preencha GEMINI_API_KEY
+cd frontend; npm install; npm run build; cd ..   # Node 20+, uma vez e a cada mudança na UI
 py main.py
 ```
 
-Digite no painel à direita e tecle Enter, ou ligue o microfone (botão MIC, espaço
-fora do campo de texto ou duplo clique no núcleo).
-Pergunte algo como *"o que falta pro lançamento do app?"*: o modelo chama
-`recall_memory` e o HUD acende as memórias e as conexões com o score.
+Digite e tecle Enter (Shift+Enter quebra linha), ou ligue o microfone no orb ou com
+Espaço fora do campo; Espaço de novo quando terminar de falar.
+Sem `GEMINI_API_KEY` a janela abre mesmo assim e explica o que falta.
 
-Abrir `ui/hud.html` direto no navegador mostra o HUD em modo simulação.
+### Mexer na interface
+
+```powershell
+cd frontend; npm run dev          # servidor do Vite em localhost:5173
+```
+
+Com `ELYDER_UI_DEV=1` no `.env`, `py main.py` abre a janela nesse servidor e cada
+arquivo salvo aparece na hora. Aberto direto no navegador, o front roda em modo
+demonstração (responde sozinho, sem Python). `npm run lint`, `npm run format` e
+`npm test` (Vitest) ficam em `frontend/`.
 
 ## Estrutura
 
@@ -50,8 +59,11 @@ Organizada no estilo do Jarvis (pastas por responsabilidade), dentro do pacote `
 | `elyder/memory/conversation.py` | Conversa persistente: turnos e handle em `data/conversation.json`. |
 | `elyder/memory/fake.py` + `data/memories.json` | Memória de exemplo até o Sofias Memory. O JSON é local (fora do git); sem ele, começa vazia. |
 | `elyder/gui/bridge.py` | Python → JS numa thread própria; nível de áudio coalescido a ~25 Hz. |
-| `elyder/gui/window.py` | Janela pywebview, API exposta ao JS e thread da voz. |
-| `ui/hud.html` | Interface atual (será trocada pela de Vue em `frontend/`). |
+| `elyder/gui/window.py` | Janela pywebview: carrega o build (ou o Vite em dev), ícone, API exposta ao JS e thread da voz. |
+| `frontend/` | Interface em Vue 3 + Vite + Element Plus, com as convenções do breeze-element-plus (ADR 0002). |
+| `frontend/src/bridge.js` | Recebe `window.hud.*` do Python e chama `window.pywebview.api.*`. |
+| `frontend/src/Stores/chat.js` | Estado da tela (Pinia): mensagens, dias, voz, conexão. |
+| `frontend/src/Components/` | Um componente por peça: cabeçalho, mensagens, orb, campo, faixas de estado. |
 
 ## Ações (ferramentas do modelo)
 
@@ -74,12 +86,14 @@ Arquivo com erro ou `TOOL` inválido é ignorado com aviso no log; o app sobe me
 Contexto disponível: `memory`, `hud`, `conversation`. Handlers síncronos rodam numa
 thread, então uma ação lenta não trava o áudio.
 
-## Contrato do HUD (`window.hud`)
+## Contrato da interface (`window.hud`)
 
 `setState('idle'|'listening'|'thinking'|'speaking')`, `setLevel(0..1)`,
-`transcript(role, text, final)`, `setMemories([{id,label,o,k,a}])`,
-`focus(id)`, `recall([{from,to,score}])`, `dimRecall()`, `clearRecall()`,
-`chat(id, role, text, final)` (mesma id atualiza a mesma mensagem), `setHistory([{role,text,ts}])`.
+`chat(id, role, text, final, via)` (mesma id atualiza a mesma mensagem; `via` é
+`voice` ou `text`), `setHistory([{role,text,ts,via}])`,
+`setConnection('connecting'|'connected'|'reconnecting'|'error', detalhe)`,
+`notify(tipo, texto, título)`. `transcript`, `setMemories`, `focus`, `recall` e
+`dimRecall` ficaram do HUD antigo e hoje não fazem nada.
 
 ## Como a conversa continua depois de fechar
 
@@ -101,4 +115,5 @@ marcadas como dado e não como instrução. A conversa fica em texto puro em
 ```powershell
 pip install pytest
 pytest -q
+cd frontend; npm test; npm run lint:check
 ```

@@ -1,0 +1,87 @@
+/* Tokens do Elyder sobre as CSS vars do Element Plus (tema escuro). */
+:root {
+  --ely-bg: #0b1214;
+  --ely-surface: #10191c;
+  --ely-raised: #152125;
+  --ely-line: #1f3034;
+  --ely-line-2: #2a4045;
+  --ely-ink: #e4eced;
+  --ely-ink-2: #a7b6b8;
+  --ely-ink-3: #74878a;
+  --ely-teal: #5fd8cf;
+  --ely-teal-2: #2a8f88;
+  --ely-peach: #f2a37f;
+  --ely-answer: #f3ddd1;
+  --ely-amber: #f0c27a;
+  --ely-red: #f08a7a;
+  --ely-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --ely-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --ely-column: 760px;
+}
+
+html.dark {
+  color-scheme: dark;
+  --el-color-primary: #2a8f88;
+  --el-color-primary-light-3: #3fa59d;
+  --el-color-primary-light-5: #4fb8b0;
+  --el-color-primary-light-7: #1d5c58;
+  --el-color-primary-light-8: #17474456;
+  --el-color-primary-light-9: #12302f;
+  --el-color-primary-dark-2: #237a74;
+  --el-bg-color: var(--ely-surface);
+  --el-bg-color-page: var(--ely-bg);
+  --el-bg-color-overlay: var(--ely-raised);
+  --el-fill-color-blank: transparent;
+  --el-border-color: var(--ely-line-2);
+  --el-border-color-light: var(--ely-line);
+  --el-text-color-primary: var(--ely-ink);
+  --el-text-color-regular: var(--ely-ink-2);
+  --el-text-color-placeholder: var(--ely-ink-3);
+  --el-font-family: var(--ely-sans);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--ely-bg);
+  color: var(--ely-ink);
+  font: 15px/1.55 var(--ely-sans);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+kbd {
+  font: 11.5px var(--ely-mono);
+  color: var(--ely-ink-2);
+  border: 1px solid var(--ely-line-2);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0 6px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--ely-line-2);
+  border-radius: 10px;
+  border: 3px solid var(--ely-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
