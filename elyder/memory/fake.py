@@ -11,7 +11,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from .contracts import MemoryHit, MemoryItem
+from ..core.contracts import MemoryHit, MemoryItem
 
 _STOP = set("a o e de da do das dos pra para com que no na nos nas um uma meu minha".split())
 

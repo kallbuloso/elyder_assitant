@@ -6,11 +6,11 @@ import asyncio
 import contextlib
 from datetime import datetime
 
-from elyder import app as app_mod
-from elyder.contracts import AssistantTranscript, AudioOut, ResumeHandle, TurnComplete, UserTranscript
-from elyder.conversation import ConversationStore
-from elyder.memory_fake import FakeMemory
-from elyder.prompt import build_system
+from elyder.core import assistant as app_mod
+from elyder.core.contracts import AssistantTranscript, AudioOut, ResumeHandle, TurnComplete, UserTranscript
+from elyder.memory.conversation import ConversationStore
+from elyder.memory.fake import FakeMemory
+from elyder.core.prompt import build_system
 from test_assistant import FakeHud, FakeProvider, FakeSession, NullDev
 
 

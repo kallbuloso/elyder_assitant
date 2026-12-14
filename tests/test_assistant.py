@@ -7,10 +7,10 @@ import contextlib
 
 import pytest
 
-from elyder import app as app_mod
-from elyder.contracts import AssistantTranscript, AudioOut, ToolCall, TurnComplete, UserTranscript
-from elyder.conversation import ConversationStore
-from elyder.memory_fake import FakeMemory
+from elyder.core import assistant as app_mod
+from elyder.core.contracts import AssistantTranscript, AudioOut, ToolCall, TurnComplete, UserTranscript
+from elyder.memory.conversation import ConversationStore
+from elyder.memory.fake import FakeMemory
 
 
 

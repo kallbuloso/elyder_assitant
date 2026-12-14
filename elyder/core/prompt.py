@@ -7,7 +7,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-TEMPLATE = Path(__file__).with_name("prompt.md")
+TEMPLATE = Path(__file__).parent / "prompts" / "system.md"
 HISTORY_LIMIT = 24   # mesmo corte do Jarvis
 
 _DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]

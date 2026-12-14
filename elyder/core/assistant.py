@@ -9,26 +9,18 @@ import asyncio
 import logging
 from typing import Any
 
+from ..memory.conversation import ConversationStore
+from .action_loader import ActionRegistry
 from .audio import Microphone, Speaker
 from .contracts import (
-    AssistantTranscript, AudioOut, Interrupted, ResumeHandle, ToolCall, ToolSpec,
+    AssistantTranscript, AudioOut, Interrupted, ResumeHandle, ToolCall,
     TurnComplete, UserTranscript, VoiceEvent, VoiceProvider,
 )
-from .conversation import ConversationStore
-from .hud_bridge import HudBridge
 from .prompt import build_system
 
 log = logging.getLogger("elyder")
 
 END_OF_AUDIO = b""   # marcador na fila do microfone: o usuário desligou o mic
-
-RECALL = ToolSpec(
-    name="recall_memory",
-    description="Busca memórias do usuário (rotina, projetos, pessoas, conhecimento).",
-    parameters={"type": "object",
-                "properties": {"query": {"type": "string", "description": "o que procurar"}},
-                "required": ["query"]},
-)
 
 
 def _root(e: BaseException) -> BaseException:
@@ -39,11 +31,14 @@ def _root(e: BaseException) -> BaseException:
 
 
 class Assistant:
-    def __init__(self, provider: VoiceProvider, memory: Any, hud: HudBridge,
-                 conversation: ConversationStore, *, assistant_name: str = "Elyder", user_name: str = "",
+    def __init__(self, provider: VoiceProvider, memory: Any, hud: Any,
+                 conversation: ConversationStore, *, actions: ActionRegistry | None = None,
+                 assistant_name: str = "Elyder", user_name: str = "",
                  half_duplex: bool = True, mic_device: Any = None, speaker_device: Any = None) -> None:
         self.provider, self.memory, self.hud = provider, memory, hud
         self.conversation = conversation
+        self.actions = actions if actions is not None else ActionRegistry.discover()
+        self._action_context = {"memory": memory, "hud": hud, "conversation": conversation}
         self.assistant_name, self.user_name = assistant_name, user_name
         self.half_duplex = half_duplex
         self.mic = Microphone(provider.input_rate, device=mic_device)
@@ -126,7 +121,7 @@ class Assistant:
                 try:
                     async with self.provider.connect(
                         system_instruction=self.system_instruction(resuming=bool(handle)),
-                        tools=[RECALL], resume_handle=handle,
+                        tools=self.actions.specs, resume_handle=handle,
                     ) as session:
                         log.info("sessão de voz aberta (%s)", "retomada" if handle else "nova, com histórico")
                         await self._session(session)
@@ -225,7 +220,7 @@ class Assistant:
                 self._set_state("thinking" if finished else "listening")
             case ToolCall() as call:
                 self._set_state("thinking")
-                result = self._run_tool(call)
+                result = await self.actions.run(call, self._action_context)
                 await session.send_tool_result(call, result)
             case AudioOut(pcm):
                 self.speaker.write(pcm)
@@ -276,14 +271,6 @@ class Assistant:
             self._asst_saved = True
             self.conversation.add("assistant", self._asst)
             self.hud.chat(self._id("assistant"), "assistant", self._asst.strip(), True)
-
-    def _run_tool(self, call: ToolCall) -> dict[str, Any]:
-        if call.name == "recall_memory":
-            hits = self.memory.search(str(call.args.get("query", "")))
-            self.hud.show_recall(hits)
-            log.info("recall %r → %s", call.args, [h.item.id for h in hits])
-            return {"memories": self.memory.describe(hits) or "nenhuma memória encontrada"}
-        return {"error": f"ferramenta desconhecida: {call.name}"}
 
     # ---- nível de áudio e fim da fala ----
     async def _level_pump(self) -> None:

@@ -34,17 +34,45 @@ Abrir `ui/hud.html` direto no navegador mostra o HUD em modo simulação.
 
 ## Estrutura
 
-| Arquivo | Papel |
+Organizada no estilo do Jarvis (pastas por responsabilidade), dentro do pacote `elyder`.
+
+| Caminho | Papel |
 |---|---|
-| `elyder/contracts.py` | Eventos de voz, `VoiceProvider`, `MemoryProvider`. Tudo trocável passa por aqui. |
-| `elyder/app.py` | Orquestrador e máquina de estados (idle → listening → thinking → speaking); texto digitado, turnos e retomada. |
-| `elyder/conversation.py` | Conversa persistente: turnos e handle de retomada em `data/conversation.json`. |
-| `elyder/prompt.py` + `prompt.md` | Instrução de sistema: identidade (`ELYDER_NAME`, `ELYDER_USER_NAME`), data/hora e, sem handle, o histórico. |
+| `main.py` | Ponto de entrada: carrega `Settings`, monta as peças, abre a janela. `--mic` testa o microfone. |
+| `elyder/config.py` | Lê o `.env` num `Settings` imutável. |
+| `elyder/core/assistant.py` | Orquestrador e máquina de estados (idle → listening → thinking → speaking); texto, turnos e retomada. |
+| `elyder/core/contracts.py` | Eventos de voz, `VoiceProvider`, `MemoryProvider`. Tudo trocável passa por aqui. |
+| `elyder/core/action_loader.py` | Descobre `elyder/actions/*.py`, valida e despacha as ferramentas do modelo. |
+| `elyder/core/prompt.py` + `prompts/system.md` | Instrução de sistema: identidade, data/hora e, sem handle, o histórico. |
+| `elyder/core/audio.py` | Mic 16 kHz / alto-falante 24 kHz, PCM16, nível RMS. |
+| `elyder/actions/` | Uma ação por arquivo (hoje: `recall_memory`). |
 | `elyder/providers/gemini_live.py` | Único arquivo que conhece o SDK do Gemini. |
-| `elyder/audio.py` | Mic 16 kHz / alto-falante 24 kHz, PCM16, nível RMS. |
-| `elyder/hud_bridge.py` | Python → JS numa thread própria; nível de áudio coalescido a ~25 Hz. |
-| `elyder/memory_fake.py` + `data/memories.json` | Memória de mentira, mesmo contrato do adapter futuro. O JSON é local (fora do git); sem ele, a memória começa vazia. |
-| `ui/hud.html` | HUD em canvas; API `window.hud.*`; modo simulação fora do app. |
+| `elyder/memory/conversation.py` | Conversa persistente: turnos e handle em `data/conversation.json`. |
+| `elyder/memory/fake.py` + `data/memories.json` | Memória de exemplo até o Sofias Memory. O JSON é local (fora do git); sem ele, começa vazia. |
+| `elyder/gui/bridge.py` | Python → JS numa thread própria; nível de áudio coalescido a ~25 Hz. |
+| `elyder/gui/window.py` | Janela pywebview, API exposta ao JS e thread da voz. |
+| `ui/hud.html` | Interface atual (será trocada pela de Vue em `frontend/`). |
+
+## Ações (ferramentas do modelo)
+
+Cada arquivo em `elyder/actions/` com um dicionário `TOOL` vira uma ferramenta, no mesmo
+formato do Jarvis — sem mexer no orquestrador:
+
+```python
+def minha_acao(parameters, memory, hud):   # recebe só o contexto que declarar
+    return {"resultado": "..."}            # dict ou texto; pode ser async
+
+TOOL = {
+    "name": "minha_acao",
+    "description": "o que o modelo lê para decidir chamar",
+    "parameters": {"type": "object", "properties": {...}, "required": [...]},
+    "handler": minha_acao,
+}
+```
+
+Arquivo com erro ou `TOOL` inválido é ignorado com aviso no log; o app sobe mesmo assim.
+Contexto disponível: `memory`, `hud`, `conversation`. Handlers síncronos rodam numa
+thread, então uma ação lenta não trava o áudio.
 
 ## Contrato do HUD (`window.hud`)
 

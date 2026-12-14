@@ -10,7 +10,7 @@ from typing import Any
 from google import genai
 from google.genai import types
 
-from ..contracts import (
+from ..core.contracts import (
     AssistantTranscript, AudioOut, Interrupted, ResumeHandle, ToolCall, ToolSpec,
     TurnComplete, UserTranscript, VoiceEvent,
 )

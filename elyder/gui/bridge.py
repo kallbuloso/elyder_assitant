@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any
 
-from .contracts import ORBITS, MemoryHit, MemoryItem
+from ..core.contracts import ORBITS, MemoryHit, MemoryItem
 
 
 class HudBridge:
