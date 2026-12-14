@@ -1,0 +1,21 @@
+# segredos e configuração local
+.env
+.env.*
+!.env.example
+
+# conversa real do usuário (texto puro)
+data/conversation.json
+data/conversation.tmp
+
+# ambiente e caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# runtime de extensões do editor (caminhos e telemetria locais)
+.github/modernize/.runtime/
+
+# dados e documentação locais
+data/memories.json
+docs/

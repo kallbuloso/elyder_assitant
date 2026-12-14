@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elyder HUD</title>
+<meta name="claude:search" content="Protótipo interativo do HUD orbital de um assistente de voz. Um núcleo luminoso no centro mostra o estado da voz (ocioso, ouvindo, pensando, falando) e memórias orbitam como planetas em quatro órbitas: rotina, projetos, pessoas e conhecimento. Conexões tracejadas com porcentagem mostram as memórias recuperadas em cada resposta, com transcrição ao vivo. Lembra um painel de ficção científica ou um sistema solar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--pw:360px;color-scheme:dark;--bg:#0a1113;--panel:#0d171a;--line:#1d3337;--teal:#5fd8cf;--teal-d:#2a8f88;--peach:#f2a37f;--ink:#dfe9ea;--dim:#7e9294;--mono:'JetBrains Mono',ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Lato,system-ui,sans-serif;overflow:hidden}
+.pill{position:absolute;display:flex;align-items:center;gap:10px;background:rgba(13,23,26,.85);border:1px solid var(--line);border-radius:999px;padding:7px 16px;font:500 12px var(--mono);letter-spacing:.08em;color:var(--teal);backdrop-filter:blur(6px);z-index:2}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 10px var(--teal)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#brand{top:18px;left:22px}
+#brand b{font:700 15px Lato,sans-serif;letter-spacing:.06em;color:var(--ink)}
+#brand i{font-style:normal;color:var(--dim)}
+#status{top:18px;right:calc(var(--pw) + 22px);transition:color .3s,border-color .3s}
+#status .dot{transition:background .3s,box-shadow .3s}
+#status[data-s=listening]{color:#9ff3ea;border-color:#2a8f88}
+#status[data-s=thinking]{color:#ffd9a8;border-color:#7a5a3a}
+#status[data-s=thinking] .dot{background:#ffd9a8;box-shadow:0 0 10px #ffd9a8}
+#status[data-s=speaking]{color:var(--peach);border-color:#8a5640}
+#status[data-s=speaking] .dot{background:var(--peach);box-shadow:0 0 12px var(--peach)}
+</style>
+<canvas id="c" aria-label="HUD orbital: núcleo de voz e memórias em órbita"></canvas>
+<div class="pill" id="brand"><span class="dot"></span><b>ELYDER HUD</b><i>·</i><span>ÓRBITAS 01-04</span></div>
+<div class="pill" id="status" data-s="idle"><span class="dot"></span><span id="statusTxt">NÚCLEO OCIOSO</span></div>
+
+<style>
+#dock{position:absolute;top:70px;left:calc((100% - var(--pw)) / 2);transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;z-index:3;max-width:calc(100% - 24px)}
+#dock button{font:500 12px var(--mono);letter-spacing:.05em;color:var(--dim);background:rgba(13,23,26,.85);border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:34px;cursor:pointer}
+#dock button:hover{color:var(--ink);border-color:var(--teal-d)}
+#dock button[aria-pressed=true]{color:var(--teal);border-color:var(--teal-d)}
+#dock button.go{color:#0a1113;background:var(--peach);border-color:var(--peach);font-weight:700}
+#dock button:focus-visible,#orbits button:focus-visible{outline:2px solid var(--peach);outline-offset:2px}
+#note{position:absolute;top:112px;left:calc((100% - var(--pw)) / 2);transform:translateX(-50%);font:12px var(--mono);color:#4f6467;white-space:nowrap;z-index:2}
+@media(max-width:700px){#note{display:none}#dock{top:64px}}
+</style>
+<div id="dock" role="toolbar" aria-label="Simulação de estados">
+  <button data-s="idle">OCIOSO</button>
+  <button data-s="listening">OUVINDO</button>
+  <button data-s="thinking">PENSANDO</button>
+  <button data-s="speaking">FALANDO</button>
+  <button class="go" id="run">▶ SIMULAR TURNO</button>
+</div>
+<div id="note">Simulação. No app, o Python controla tudo via window.hud · espaço = simular · duplo clique no núcleo = microfone</div>
+
+<style>
+#tx{position:absolute;left:calc((100% - var(--pw)) / 2);bottom:78px;transform:translateX(-50%);width:min(680px,calc(100% - var(--pw) - 32px));z-index:2;display:grid;gap:6px;pointer-events:none}
+#tx p{margin:0;display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:baseline;font-size:16px;line-height:1.45;opacity:0;transition:opacity .4s}
+#tx p.on{opacity:1}
+#tx p span:first-child{font:700 11px var(--mono);letter-spacing:.08em;color:var(--dim);text-align:right}
+#tx p.u span:last-child{color:#c8d6d7}
+#tx p.a span:last-child{color:var(--peach)}
+#tx p.partial span:last-child{color:#7e9294;font-style:italic}
+</style>
+<div id="tx" aria-live="polite">
+  <p class="u" id="txU"><span>VOCÊ</span><span></span></p>
+  <p class="a" id="txA"><span>ELYDER</span><span></span></p>
+</div>
+
+<style>
+.foot{position:absolute;bottom:18px;z-index:2;display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:rgba(13,23,26,.85);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+#orbits{left:22px}
+#orbits button{font:500 11.5px var(--mono);letter-spacing:.06em;color:#9fb0b2;background:none;border:0;padding:0 8px;min-height:30px;border-radius:999px;cursor:pointer}
+#orbits button[aria-pressed=true]{color:var(--teal)}
+#legend{right:calc(var(--pw) + 22px);font:500 11.5px var(--mono);letter-spacing:.06em;color:#9fb0b2;padding:9px 16px;gap:12px}
+#legend span{display:flex;align-items:center;gap:7px}
+#legend i{width:8px;height:8px;border-radius:50%;display:inline-block}
+#legend em{width:1px;height:14px;background:var(--line)}
+@media(max-width:1400px){#legend{display:none}}
+@media(max-width:700px){#orbits{left:8px;right:8px;border-radius:14px;justify-content:center}#tx{bottom:110px}}
+</style>
+<div class="foot" id="orbits" role="group" aria-label="Destacar órbita">
+  <button data-o="0" aria-pressed="false">ÓRBITA 01: ROTINA</button>
+  <button data-o="1" aria-pressed="false">ÓRBITA 02: PROJETOS</button>
+  <button data-o="2" aria-pressed="false">ÓRBITA 03: PESSOAS</button>
+  <button data-o="3" aria-pressed="false">ÓRBITA 04: CONHECIMENTO</button>
+</div>
+<div class="foot" id="legend"><span><i style="background:var(--peach)"></i>SOL = VOZ &amp; ESTADO</span><em></em><span><i style="background:var(--teal-d)"></i>PLANETAS = MEMÓRIAS</span></div>
+
+
+<style>
+#chat{position:fixed;top:0;right:0;bottom:0;width:var(--pw);z-index:4;display:flex;flex-direction:column;background:rgba(10,17,19,.94);border-left:1px solid var(--line)}
+#chat header{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 12px;border-bottom:1px solid var(--line);font:700 12px var(--mono);letter-spacing:.08em;color:var(--dim)}
+#msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+#msgs .empty{margin:auto;color:#4f6467;font-size:14px;text-align:center}
+.msg{max-width:88%;padding:8px 12px;border-radius:12px;font-size:14.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:#14272b;border:1px solid #21414a;color:#dfe9ea;border-bottom-right-radius:4px}
+.msg.assistant{align-self:flex-start;background:#1c1714;border:1px solid #3a2a22;color:#ffd9c6;border-bottom-left-radius:4px}
+.msg.partial{opacity:.7;font-style:italic}
+.msg time{display:block;margin-top:2px;font:500 10px var(--mono);color:var(--dim);font-style:normal}
+#compose{display:flex;gap:8px;padding:12px 14px 16px;border-top:1px solid var(--line);align-items:flex-end}
+#input{flex:1;resize:none;max-height:140px;min-height:40px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:#0d171a;color:var(--ink);font:14.5px/1.4 Lato,system-ui,sans-serif}
+#input:focus{outline:none;border-color:var(--teal-d)}
+#compose button{min-width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:#0d171a;color:var(--dim);font:700 12px var(--mono);cursor:pointer}
+#compose button:hover{color:var(--ink);border-color:var(--teal-d)}
+#micBtn[aria-pressed=true]{color:#0a1113;background:var(--teal);border-color:var(--teal)}
+#sendBtn{padding:0 12px;color:#0a1113!important;background:var(--peach)!important;border-color:var(--peach)!important}
+#compose button:focus-visible{outline:2px solid var(--peach);outline-offset:2px}
+</style>
+<aside id="chat" aria-label="Conversa">
+  <header><span>CONVERSA</span><span id="chatState">OCIOSO</span></header>
+  <div id="msgs" role="log" aria-live="polite"><p class="empty">Fale ou digite para começar.</p></div>
+  <form id="compose" autocomplete="off">
+    <button type="button" id="micBtn" aria-pressed="false" aria-label="Microfone" title="Microfone (espaço fora do campo)">MIC</button>
+    <textarea id="input" rows="1" placeholder="Escreva uma mensagem…" aria-label="Mensagem"></textarea>
+    <button type="submit" id="sendBtn" aria-label="Enviar">ENVIAR</button>
+  </form>
+</aside>
+<script>
+{
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TAU = Math.PI * 2;
+const ORB = [205, 320, 440, 560];      // raios x em px de design
+const RATIO = 0.68;                    // achatamento (perspectiva)
+const SPEED = [3.2, 2.0, 1.3, 0.9];    // graus/s por órbita
+const STATE_TXT = {idle:'NÚCLEO OCIOSO', listening:'ESCUTANDO', thinking:'PENSANDO', speaking:'FALANDO'};
+
+// ---- dados fake (substituir por Sofias Memory) ----
+let mems = [
+  {id:'manha',   label:'Prioridades da Manhã',    o:0, a:188, k:'teal'},
+  {id:'deep',    label:'Bloco Deep Work',         o:0, a:282, k:'teal', r:14},
+  {id:'treino',  label:'Treino & Hidratação',     o:0, a:24,  k:'teal', r:14},
+  {id:'app',     label:'Lançamento App Pessoal',  o:1, a:338, k:'teal', ring:true, r:21},
+  {id:'toquio',  label:'Viagem Tóquio 2027',      o:1, a:118, k:'teal', ring:true},
+  {id:'voo',     label:'Reserva Voo & Hotel',     o:1, a:242, k:'teal'},
+  {id:'marina',  label:'Marina — Design Sync',    o:2, a:22,  k:'copper', r:20},
+  {id:'jantar',  label:'Jantar Família Sábado',   o:2, a:206, k:'copper'},
+  {id:'checkup', label:'Check-up & Passaporte',   o:2, a:96,  k:'copper', r:15},
+  {id:'grafos',  label:'Arquitetura de Grafos',   o:3, a:36,  k:'teal', r:21},
+  {id:'voz',     label:'Síntese de Voz Neural',   o:3, a:292, k:'teal'},
+  {id:'japones', label:'Estudo de Japonês',       o:3, a:166, k:'teal'},
+];
+const REL = {
+  app:[['marina',88],['grafos',91],['deep',72]], marina:[['app',88],['jantar',41]],
+  grafos:[['app',91],['voz',77]], toquio:[['voo',93],['japones',84],['checkup',69]],
+  voo:[['toquio',93],['checkup',81]], manha:[['deep',86],['treino',64]],
+  deep:[['manha',86],['app',72]], treino:[['manha',64]], jantar:[['marina',41]],
+  checkup:[['checkup',0]], voz:[['grafos',77]], japones:[['toquio',84]],
+};
+
+// ---- estado ----
+let st = 'idle', level = 0.04, extLevel = null, extUntil = 0, focusId = 'app', activeOrbit = -1;
+let edges = [], ripples = [], ringRot = 0, dash = 0, lastRipple = 0, mic = false;
+let W = 0, H = 0, S = 1, cx = 0, cy = 0, dpr = 1;
+
+const stars = (() => { let s = 7, r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  return Array.from({length:150}, () => [r(), r(), r() * 1.1 + .3, r() * .5 + .15]); })();
+
+function resize(){
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const area = W - (document.getElementById('chat')?.offsetWidth || 0);
+  S = Math.min(area / 1400, (H - 150) / 860);
+  cx = area / 2; cy = H / 2 + 10;
+}
+const ro = new ResizeObserver(resize); ro.observe(document.body);
+
+const pos = m => { const t = m.a * Math.PI / 180, rx = ORB[m.o] * S;
+  return [cx + Math.cos(t) * rx, cy + Math.sin(t) * rx * RATIO]; };
+const byId = id => mems.find(m => m.id === id);
+const pt = id => id === 'core' ? [cx, cy] : (byId(id) ? pos(byId(id)) : null);
+
+// ---- desenho ----
+function bg(){
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * .7);
+  g.addColorStop(0, '#0f1c1e'); g.addColorStop(1, '#080d0f');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const [x, y, r, a] of stars){ ctx.fillStyle = `rgba(170,210,210,${a})`;
+    ctx.beginPath(); ctx.arc(x * W, y * H, r, 0, TAU); ctx.fill(); }
+}
+function orbits(){
+  ctx.save(); ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(70,160,150,.28)';
+  ctx.setLineDash([2, 7]);
+  for (const k of [660, 720]){ ctx.beginPath(); ctx.ellipse(cx, cy, k * S, k * S * .7, 0, 0, TAU); ctx.stroke(); }
+  ctx.setLineDash([14, 6, 2, 6]); ctx.strokeStyle = 'rgba(70,160,150,.32)';
+  ctx.beginPath(); ctx.ellipse(cx, cy, 500 * S, 300 * S, -.16, 0, TAU); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(cx, cy, 380 * S, 330 * S, .22, 0, TAU); ctx.stroke();
+  ctx.setLineDash([]);
+  ORB.forEach((r, i) => {
+    const on = activeOrbit === i;
+    ctx.strokeStyle = on ? 'rgba(110,230,215,.85)' : `rgba(60,170,160,${activeOrbit < 0 ? .42 : .2})`;
+    ctx.lineWidth = on ? 1.6 : 1.1;
+    ctx.beginPath(); ctx.ellipse(cx, cy, r * S, r * S * RATIO, 0, 0, TAU); ctx.stroke();
+  });
+  ctx.restore();
+}
+function cone(){
+  const f = byId(focusId); if (!f) return;
+  const [px, py] = pos(f), ang = Math.atan2(py - cy, px - cx), d = Math.hypot(px - cx, py - cy) * 1.7;
+  const k = st === 'thinking' ? .26 : st === 'speaking' ? .2 : .12;
+  const g = ctx.createLinearGradient(cx, cy, cx + Math.cos(ang) * d, cy + Math.sin(ang) * d);
+  g.addColorStop(0, `rgba(80,200,190,${k})`); g.addColorStop(1, 'rgba(80,200,190,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(ang - .2) * d, cy + Math.sin(ang - .2) * d);
+  ctx.lineTo(cx + Math.cos(ang + .2) * d, cy + Math.sin(ang + .2) * d); ctx.fill();
+}
+function halo(R){
+  const g = ctx.createRadialGradient(cx, cy, R * .5, cx, cy, R * 4.6);
+  const a = .34 + level * .25;
+  g.addColorStop(0, `rgba(35,150,145,${a})`); g.addColorStop(.45, 'rgba(25,110,108,.12)'); g.addColorStop(1, 'rgba(20,80,80,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, R * 4.6, R * 3.8, 0, 0, TAU); ctx.fill();
+}
+function drawRipples(R, now){
+  if (st === 'listening' && level > .18 && now - lastRipple > 260 && !reduce){
+    ripples.push({t:0, a:Math.min(1, level * 1.4)}); lastRipple = now; }
+  ripples = ripples.filter(r => r.t < 1);
+  for (const r of ripples){
+    const rr = R + (ORB[0] * S - R) * r.t * 1.1;
+    ctx.strokeStyle = `rgba(110,230,215,${(1 - r.t) * .45 * r.a})`; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(cx, cy, rr, rr * .82, 0, 0, TAU); ctx.stroke();
+  }
+}
+function sun(R){
+  const warm = st === 'speaking' ? .5 + level * .35 : st === 'thinking' ? .4 : .3 + level * .15;
+  const g = ctx.createRadialGradient(cx - R * .12, cy - R * .2, R * .05, cx, cy, R);
+  g.addColorStop(0, '#fff3ea'); g.addColorStop(warm * .55, '#ffc6a6');
+  g.addColorStop(Math.min(.92, warm + .3), '#1f9a92'); g.addColorStop(1, '#0c4a47');
+  ctx.save(); ctx.shadowColor = st === 'speaking' ? 'rgba(255,170,130,.55)' : 'rgba(90,220,210,.45)';
+  ctx.shadowBlur = 40 * S + level * 40;
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill(); ctx.restore();
+  // anel tracejado
+  const ringR = R + 26 * S;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(ringRot);
+  ctx.setLineDash(st === 'thinking' ? [10 * S, 8 * S] : [14 * S, 10 * S]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = st === 'thinking' ? 'rgba(255,217,168,.85)' : st === 'listening' ? 'rgba(140,245,232,.9)' : 'rgba(110,210,200,.6)';
+  ctx.beginPath(); ctx.arc(0, 0, ringR, 0, TAU); ctx.stroke(); ctx.restore();
+  ctx.font = `700 ${Math.max(13, 19 * S)}px Lato, sans-serif`;
+  ctx.textAlign = 'center'; ctx.fillStyle = '#e8f2f2';
+  if (ctx.letterSpacing !== undefined) ctx.letterSpacing = `${3 * S}px`;
+  ctx.fillText('NÚCLEO ELYDER', cx, cy + ringR + 34 * S);
+  if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+}
+function drawEdges(){
+  ctx.save(); ctx.lineWidth = 2; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -dash;
+  for (const e of edges){
+    const a = pt(e.from), b = pt(e.to); if (!a || !b) continue;
+    e.t = Math.min(1, e.t + .035);
+    ctx.strokeStyle = `rgba(242,163,127,${.9 * e.dim})`;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + (b[0] - a[0]) * e.t, a[1] + (b[1] - a[1]) * e.t); ctx.stroke();
+  }
+  ctx.restore();
+}
+function pills(){
+  ctx.font = `500 ${Math.max(11, 13 * S)}px 'JetBrains Mono', monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const e of edges){
+    if (!e.score || e.t < .6) continue;
+    const a = pt(e.from), b = pt(e.to); if (!a || !b) continue;
+    const k = e.from === 'core' ? .42 : .45, x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k;
+    const v = Math.round(e.score * Math.min(1, (e.t - .6) / .4)), txt = v + '%';
+    const w = ctx.measureText(txt).width + 18, h = 22 * Math.max(.8, S);
+    ctx.globalAlpha = e.dim;
+    ctx.fillStyle = '#0b1416'; ctx.strokeStyle = '#f2a37f'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffd2bc'; ctx.fillText(txt, x, y + 1); ctx.globalAlpha = 1;
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+const PAL = {teal:['#a6f7ef','#25a79e','#0a3c3a'], copper:['#f7c7a8','#b36c4c','#45231a']};
+function planets(now){
+  const hit = new Set(edges.flatMap(e => [e.from, e.to]));
+  for (const m of mems){
+    const [x, y] = pos(m), r = (m.r || 17) * Math.max(.75, S), p = PAL[m.k] || PAL.teal;
+    const isF = m.id === focusId, isH = hit.has(m.id) && !isF, dim = activeOrbit >= 0 && activeOrbit !== m.o;
+    ctx.globalAlpha = dim ? .35 : 1;
+    if (m.ring){ ctx.strokeStyle = 'rgba(150,230,220,.55)'; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.9, r * .5, -.22, Math.PI, TAU); ctx.stroke(); }
+    const g = ctx.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
+    g.addColorStop(0, p[0]); g.addColorStop(.55, p[1]); g.addColorStop(1, p[2]);
+    ctx.save(); if (isF || isH){ ctx.shadowColor = isF ? 'rgba(110,230,215,.7)' : 'rgba(242,163,127,.6)'; ctx.shadowBlur = 22; }
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.restore();
+    if (m.ring){ ctx.strokeStyle = 'rgba(150,230,220,.7)'; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.9, r * .5, -.22, 0, Math.PI); ctx.stroke(); }
+    if (isH){ const pulse = st === 'thinking' ? Math.sin(now / 160) * 2 : 0;
+      ctx.strokeStyle = 'rgba(242,163,127,.9)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, y, r + 9 + pulse, 0, TAU); ctx.stroke(); }
+    if (isF){ ctx.save(); ctx.translate(x, y); ctx.rotate(now / 1600); ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(140,245,232,.9)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(0, 0, r + 14, 0, TAU); ctx.stroke(); ctx.restore(); }
+    ctx.font = `${isF ? 700 : 400} ${Math.max(12, 16 * S)}px Lato, sans-serif`; ctx.textAlign = 'center';
+    ctx.fillStyle = isF ? '#ffffff' : isH ? '#f4b393' : '#8fa3a5';
+    ctx.fillText(m.label, x, y + r + 22 * Math.max(.8, S));
+    m._x = x; m._y = y; m._r = r;
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ---- nível de áudio simulado ----
+let appMode = false;   // true dentro do pywebview: o Python manda os níveis reais
+function simLevel(now){
+  const t = now / 1000;
+  if (appMode) return .03 + .02 * Math.sin(t * 1.4);
+  if (st === 'listening') return mic ? .25 + .55 * Math.abs(Math.sin(t * 6.3) * Math.sin(t * 2.1)) + Math.random() * .12 : .06;
+  if (st === 'speaking') return .3 + .5 * Math.abs(Math.sin(t * 8.1) * Math.cos(t * 3.3)) + Math.random() * .1;
+  if (st === 'thinking') return .15 + .05 * Math.sin(t * 4);
+  return .04 + .03 * Math.sin(t * 1.4);
+}
+
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const target = extLevel !== null && now < extUntil ? extLevel : simLevel(now);
+  level += (target - level) * Math.min(1, dt * 14);
+  if (!reduce){
+    for (const m of mems) m.a = (m.a + SPEED[m.o] * dt) % 360;
+    ringRot += dt * ({idle:.12, listening:.5, thinking:2.4, speaking:.7}[st]);
+    dash += dt * 22;
+    for (const r of ripples) r.t += dt * .9;
+  } else { for (const e of edges) e.t = 1; }
+  const R = 64 * Math.max(.7, S) * (1 + level * .13);
+  bg(); orbits(); cone(); halo(R); drawRipples(R, now); drawEdges(); sun(R); planets(now); pills();
+  requestAnimationFrame(frame);
+}
+
+// ---- transcrição ----
+const txU = document.getElementById('txU'), txA = document.getElementById('txA');
+function transcript(role, text, final = true){
+  const el = role === 'user' ? txU : txA;
+  el.lastElementChild.textContent = text;
+  el.classList.toggle('on', !!text); el.classList.toggle('partial', !final);
+}
+
+// ---- painel de chat ----
+const msgsEl = document.getElementById('msgs'), bubbles = new Map();
+const fmtTime = ts => { const d = ts ? new Date(ts) : new Date();
+  return isNaN(d) ? '' : d.toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}); };
+function bubble(role, text, final, ts){
+  msgsEl.querySelector('.empty')?.remove();
+  const el = document.createElement('div'); el.className = 'msg ' + role;
+  el.append(document.createElement('span'), document.createElement('time'));
+  msgsEl.append(el); fill(el, text, final, ts); return el;
+}
+function fill(el, text, final, ts){
+  el.firstChild.textContent = text; el.classList.toggle('partial', !final);
+  if (final && !el.lastChild.textContent) el.lastChild.textContent = fmtTime(ts);
+}
+const nearBottom = () => msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 80;
+// mesma id = mesma bolha: o Python manda parciais e depois a final
+function chat(id, role, text, final = true){
+  if (!text) return;
+  const stick = nearBottom(), el = bubbles.get(id);
+  el ? fill(el, text, final) : bubbles.set(id, bubble(role, text, final));
+  if (stick) msgsEl.scrollTop = msgsEl.scrollHeight;
+}
+function setHistory(turns){
+  bubbles.clear(); msgsEl.replaceChildren();
+  if (!turns.length){ msgsEl.innerHTML = '<p class="empty">Fale ou digite para começar.</p>'; return; }
+  for (const t of turns) bubble(t.role, t.text, true, t.ts);
+  msgsEl.scrollTop = msgsEl.scrollHeight;
+}
+
+// ---- API pública (o Python chama via pywebview: window.hud.*) ----
+const chatState = document.getElementById('chatState'), micBtn = document.getElementById('micBtn');
+const CHAT_STATE = {idle:'OCIOSO', listening:'OUVINDO', thinking:'PENSANDO', speaking:'FALANDO'};
+let micOn = false;   // no app: espelho local do microfone (o Python é a verdade)
+const statusEl = document.getElementById('status'), statusTxt = document.getElementById('statusTxt');
+const hud = window.hud = {
+  setState(s){ if (!STATE_TXT[s]) return; st = s; statusEl.dataset.s = s; statusTxt.textContent = STATE_TXT[s];
+    chatState.textContent = CHAT_STATE[s]; micBtn.setAttribute('aria-pressed', s === 'listening' || (appMode ? micOn : mic));
+    document.querySelectorAll('#dock [data-s]').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === s)); },
+  setLevel(v){ extLevel = Math.max(0, Math.min(1, +v || 0)); extUntil = performance.now() + 300; },
+  setMemories(list){ mems = list.map(m => ({...m})); edges = []; focusId = null; },
+  focus(id){ focusId = id; },
+  recall(list){ edges = list.map(e => ({...e, t: e.t ?? 0, dim: 1})); },
+  addEdge(e){ edges.push({...e, t:0, dim:1}); },
+  dimRecall(){ for (const e of edges) e.dim = .45; },
+  clearRecall(){ edges = []; },
+  transcript,
+  chat, setHistory,
+};
+
+function recallFrom(id){
+  hud.focus(id);
+  hud.recall([{from:'core', to:id, score: 70 + Math.round(Math.random() * 28)},
+    ...(REL[id] || []).filter(([t]) => t !== id).map(([t, s]) => ({from:id, to:t, score:s}))]);
+}
+
+// ---- simulação de um turno ----
+let runId = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function demo(){
+  const my = ++runId, alive = () => my === runId;
+  hud.clearRecall(); transcript('user', ''); transcript('assistant', '');
+  mic = true; hud.setState('listening');
+  const q = 'O que ainda falta pro lançamento do app?'.split(' ');
+  for (let i = 1; i <= q.length; i++){ if (!alive()) return;
+    transcript('user', q.slice(0, i).join(' ') + (i < q.length ? '…' : ''), i === q.length); await sleep(240); }
+  await sleep(500); if (!alive()) return;
+  mic = false; hud.setState('thinking'); transcript('assistant', '…', false);
+  hud.focus('app'); hud.addEdge({from:'manha', to:'core'}); await sleep(250);
+  hud.addEdge({from:'core', to:'app', score:94}); await sleep(600); if (!alive()) return;
+  hud.addEdge({from:'app', to:'marina', score:88}); await sleep(450);
+  hud.addEdge({from:'app', to:'grafos', score:91}); await sleep(700); if (!alive()) return;
+  hud.setState('speaking');
+  const a = 'Faltam duas coisas: o design sync com a Marina às 15h e fechar a arquitetura de grafos. Quer que eu reserve o bloco de deep work pra isso?';
+  for (let i = 1; i <= a.length; i += 2){ if (!alive()) return; transcript('assistant', a.slice(0, i), false); await sleep(30); }
+  transcript('assistant', a, true);
+  await sleep(1200); if (!alive()) return;
+  hud.setState('idle'); hud.dimRecall();
+}
+
+// ---- interação ----
+document.getElementById('run').addEventListener('click', demo);
+document.querySelectorAll('#dock [data-s]').forEach(b => b.addEventListener('click', () => {
+  runId++; mic = b.dataset.s === 'listening'; hud.setState(b.dataset.s);
+  if (b.dataset.s === 'thinking' && !edges.length) recallFrom(focusId);
+}));
+document.querySelectorAll('#orbits button').forEach(b => b.addEventListener('click', () => {
+  const o = +b.dataset.o; activeOrbit = activeOrbit === o ? -1 : o;
+  document.querySelectorAll('#orbits button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.o === activeOrbit));
+}));
+const hitPlanet = (x, y) => mems.find(m => m._x !== undefined && Math.hypot(x - m._x, y - m._y) < m._r + 10);
+cv.addEventListener('click', e => { const m = hitPlanet(e.clientX, e.clientY); if (m){ runId++; recallFrom(m.id); } });
+const toggleMic = () => {
+  if (appMode){ micOn = !micOn; micBtn.setAttribute('aria-pressed', micOn); return window.pywebview.api.toggle_mic(); }
+  runId++; mic = st !== 'listening'; hud.setState(mic ? 'listening' : 'idle');
+};
+cv.addEventListener('dblclick', e => {
+  if (Math.hypot(e.clientX - cx, e.clientY - cy) < 100 * Math.max(.7, S)) toggleMic();
+});
+cv.addEventListener('mousemove', e => { cv.style.cursor = hitPlanet(e.clientX, e.clientY) ? 'pointer' : 'default'; });
+micBtn.addEventListener('click', toggleMic);
+const input = document.getElementById('input');
+const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight) + 'px'; };
+input.addEventListener('input', grow);
+input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); send(); } });
+document.getElementById('compose').addEventListener('submit', e => { e.preventDefault(); send(); });
+function send(){
+  const text = input.value.trim(); if (!text) return;
+  input.value = ''; grow(); input.focus();
+  if (appMode) return window.pywebview.api.send_text(text);
+  // simulação fora do app: ecoa no painel
+  const id = 'sim' + Date.now(); chat(id + 'u', 'user', text, true);
+  hud.setState('thinking');
+  setTimeout(() => { chat(id + 'a', 'assistant', 'Modo simulação: no app, o Elyder responde aqui e em voz.', true); hud.setState('idle'); }, 600);
+}
+addEventListener('keydown', e => { if (e.code === 'Space' && !/BUTTON|INPUT|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); appMode ? toggleMic() : demo(); } });
+
+// dentro do app: some a simulação, entra o Python
+addEventListener('pywebviewready', () => {
+  appMode = true; runId++;
+  document.getElementById('dock').style.display = 'none';
+  document.getElementById('note').textContent = 'espaço, MIC ou duplo clique no núcleo = microfone';
+  transcript('user', ''); transcript('assistant', '');
+  window.pywebview.api.ready();
+});
+
+// estado inicial: igual à referência
+resize();
+hud.setState('idle');
+hud.recall([{from:'manha', to:'core', t:1}, {from:'core', to:'app', score:94, t:1},
+  {from:'app', to:'marina', score:88, t:1}, {from:'app', to:'grafos', score:91, t:1}]);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

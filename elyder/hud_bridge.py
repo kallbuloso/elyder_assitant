@@ -1,0 +1,97 @@
+"""Ponte Python → HUD (window.hud.*) via pywebview.evaluate_js.
+
+evaluate_js bloqueia; por isso roda numa thread própria com fila.
+O nível de áudio é coalescido (só o último valor importa) e enviado a ~25 Hz.
+"""
+
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import time
+from typing import Any
+
+from .contracts import ORBITS, MemoryHit, MemoryItem
+
+
+class HudBridge:
+    def __init__(self) -> None:
+        self._window: Any = None
+        self._q: queue.Queue[str] = queue.Queue()
+        self._level: float | None = None
+        self._ready = threading.Event()
+        threading.Thread(target=self._pump, name="hud-bridge", daemon=True).start()
+
+    def attach(self, window: Any) -> None:
+        self._window = window
+
+    def mark_ready(self) -> None:
+        self._ready.set()
+
+    # ---- API de alto nível ----
+    def state(self, s: str) -> None:
+        self._call("setState", s)
+
+    def set_level(self, v: float) -> None:
+        self._level = v
+
+    def transcript(self, role: str, text: str, final: bool = True) -> None:
+        self._call("transcript", role, text, final)
+
+    def chat(self, msg_id: str, role: str, text: str, final: bool = True) -> None:
+        """Cria ou atualiza uma mensagem do painel de chat (mesmo id = mesma bolha)."""
+        self._call("chat", msg_id, role, text, final)
+
+    def set_history(self, turns: list[dict[str, str]]) -> None:
+        self._call("setHistory", [{"role": t["role"], "text": t["text"], "ts": t.get("ts", "")} for t in turns])
+
+    def set_memories(self, items: list[MemoryItem]) -> None:
+        angles: dict[str, int] = {}
+        payload = []
+        for m in items:
+            o = ORBITS.index(m.orbit) if m.orbit in ORBITS else 3
+            # espalha os planetas da mesma órbita pelo anel
+            n = angles.get(m.orbit, 0)
+            angles[m.orbit] = n + 1
+            payload.append({"id": m.id, "label": m.label, "o": o, "k": m.kind,
+                            "a": (n * 127 + o * 41) % 360})
+        self._call("setMemories", payload)
+
+    def show_recall(self, hits: list[MemoryHit]) -> None:
+        if not hits:
+            return
+        top, rest = hits[0], hits[1:]
+        edges = [{"from": "core", "to": top.item.id, "score": round(top.score * 100)}]
+        edges += [{"from": top.item.id, "to": h.item.id, "score": round(h.score * 100)} for h in rest]
+        self._call("focus", top.item.id)
+        self._call("recall", edges)
+
+    def dim_recall(self) -> None:
+        self._call("dimRecall")
+
+    # ---- internos ----
+    def _call(self, fn: str, *args: Any) -> None:
+        js_args = ", ".join(json.dumps(a, ensure_ascii=False) for a in args)
+        self._q.put(f"window.hud && window.hud.{fn}({js_args})")
+
+    def _pump(self) -> None:
+        self._ready.wait()
+        while True:
+            try:
+                js = self._q.get(timeout=0.04)
+                self._eval(js)
+            except queue.Empty:
+                pass
+            if self._level is not None:
+                v, self._level = self._level, None
+                self._eval(f"window.hud && window.hud.setLevel({v:.3f})")
+            time.sleep(0.0)
+
+    def _eval(self, js: str) -> None:
+        if self._window is None:
+            return
+        try:
+            self._window.evaluate_js(js)
+        except Exception:  # janela fechando, etc.
+            pass
