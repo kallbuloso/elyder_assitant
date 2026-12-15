@@ -15,6 +15,8 @@ import webview
 
 from ..config import Settings
 from ..core.assistant import Assistant
+from ..providers.gemini_catalog import GeminiCatalog
+from ..settings_store import SettingsStore, validate
 from .bridge import HudBridge
 
 log = logging.getLogger("elyder")
@@ -33,12 +35,21 @@ npm install
 npm run build</pre><p style="color:#a7b6b8">Depois abra o Elyder de novo.</p></div></body></html>"""
 
 
+INSTANT = {"theme"}   # vale na hora e é salvo direto; o resto passa por apply()
+
+
 class Api:
     """Exposto ao JS como window.pywebview.api.* (atributos com _ não são expostos)."""
 
-    def __init__(self, assistant: Assistant | None, hud: HudBridge, on_ready: Any = None) -> None:
+    def __init__(self, assistant: Assistant | None, hud: HudBridge, on_ready: Any = None, *,
+                 settings: Settings | None = None, store: SettingsStore | None = None,
+                 catalog: GeminiCatalog | None = None) -> None:
         self._assistant, self._hud, self._on_ready = assistant, hud, on_ready
         self._loaded = False
+        self._store, self._catalog = store, catalog
+        self._prefs = settings.prefs() if settings else {}
+        self._sources = dict(settings.sources) if settings else {}
+        self._window: Any = None
 
     def ready(self) -> None:
         reload, self._loaded = self._loaded, True
@@ -57,8 +68,72 @@ class Api:
         if self._assistant:
             self._assistant.request_send_text(str(text))
 
+    # ---- configurações (Slice 04) ----
+    def get_settings(self) -> dict[str, Any]:
+        return {"values": dict(self._prefs), "sources": dict(self._sources),
+                "online": self._catalog is not None}
 
-def run(settings: Settings, assistant: Assistant | None, hud: HudBridge, *, error: str = "") -> None:
+    def save_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Só o que vale na hora (tema). Nomes, idioma, voz e modelo vão por apply()."""
+        try:
+            if not patch or set(patch) - INSTANT:
+                raise ValueError("use apply() para estas configurações")
+            self._save(validate(patch))
+            return {"ok": True}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+
+    def apply(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Reconecta com a configuração nova; só salva se a sessão nova abrir."""
+        try:
+            clean = validate(patch)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        if self._assistant:
+            try:
+                err = self._assistant.request_apply(clean).result(timeout=70)
+            except Exception as e:   # o futuro estourou o tempo ou o laço caiu
+                err = f"{type(e).__name__}: {e}"
+            if err:
+                return {"ok": False, "error": err}
+        self._save(clean)
+        if "assistant_name" in clean and self._window is not None:
+            self._window.set_title(clean["assistant_name"])
+        return {"ok": True}
+
+    def models(self) -> dict[str, Any]:
+        return self._catalog_call(lambda c: c.models())
+
+    def voices(self, language: str) -> dict[str, Any]:
+        return self._catalog_call(lambda c: c.voices(str(language)))
+
+    def voice_sample(self, voice: str, name: str, language: str) -> dict[str, Any]:
+        def make(c: GeminiCatalog) -> dict[str, Any]:
+            clean = validate({"voice": str(voice), "assistant_name": str(name) or "Elyder",
+                              "language": str(language)})
+            url = c.sample(clean["voice"], name=clean["assistant_name"], language=clean["language"],
+                           model=self._prefs.get("model") or "gemini-3.8-live")
+            return {"url": url}
+        return self._catalog_call(make)
+
+    def _catalog_call(self, fn: Any) -> dict[str, Any]:
+        if self._catalog is None:
+            return {"error": "sem a chave da API, não dá para buscar vozes e modelos"}
+        try:
+            return fn(self._catalog)
+        except Exception as e:
+            log.warning("catálogo: %s: %s", type(e).__name__, e)
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def _save(self, clean: dict[str, str]) -> None:
+        if self._store:
+            self._store.save(clean)
+        self._prefs.update(clean)
+        self._sources.update({k: "tela" for k in clean})
+
+
+def run(settings: Settings, assistant: Assistant | None, hud: HudBridge, *, error: str = "",
+        store: SettingsStore | None = None, catalog: GeminiCatalog | None = None) -> None:
     """Abre a janela e bloqueia até ela fechar. Com `error`, abre só para explicar o problema."""
     _set_app_id()
     if error:   # sem voz: só a tela, com o aviso do que fazer
@@ -67,11 +142,13 @@ def run(settings: Settings, assistant: Assistant | None, hud: HudBridge, *, erro
         on_ready = None
 
     url, html = _ui_source(settings)
+    api = Api(assistant, hud, on_ready, settings=settings, store=store, catalog=catalog)
     window = webview.create_window(
-        settings.assistant_name, url=url, html=html, js_api=Api(assistant, hud, on_ready),
+        settings.assistant_name, url=url, html=html, js_api=api,
         width=1180, height=860, min_size=(900, 620), background_color="#0b1214",
     )
     hud.attach(window)
+    api._window = window
     _close_on_ctrl_c(window)
 
     backend = None

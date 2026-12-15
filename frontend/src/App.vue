@@ -1,8 +1,13 @@
+<script setup>
+useAppTheme()
+</script>
+
 <template>
   <div class="shell">
     <AppHeader />
     <MessageList />
     <Composer />
+    <SettingsDrawer />
   </div>
 </template>
 

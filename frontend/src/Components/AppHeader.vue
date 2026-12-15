@@ -1,5 +1,5 @@
 <script setup>
-const { t } = useI18n()
+const settings = useSettingsStore()
 </script>
 
 <template>
@@ -8,9 +8,10 @@ const { t } = useI18n()
       class="logo"
       aria-hidden="true"
     />
-    <span class="name">{{ t('app.name') }}</span>
+    <span class="name">{{ settings.displayName }}</span>
     <span class="spacer" />
     <ConnectionChip />
+    <QuickMenu />
   </header>
 </template>
 

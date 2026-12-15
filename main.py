@@ -11,7 +11,9 @@ from elyder.gui import window
 from elyder.gui.bridge import HudBridge
 from elyder.memory.conversation import ConversationStore
 from elyder.memory.fake import FakeMemory
+from elyder.providers.gemini_catalog import GeminiCatalog
 from elyder.providers.gemini_live import GeminiLiveProvider
+from elyder.settings_store import SettingsStore
 
 
 def mic_test(seconds: int = 6) -> None:
@@ -47,20 +49,24 @@ def main() -> None:
     if settings.key_source == "ambiente":
         log.warning("GEMINI_API_KEY veio de uma variável de ambiente (terminal ou Windows), não do .env")
     hud = HudBridge()
+    store = SettingsStore(settings.settings_file)
     if not settings.gemini_api_key:
         log.error("GEMINI_API_KEY ausente no .env")
         return window.run(settings, None, hud, error=(
             "Falta a chave GEMINI_API_KEY. Copie o arquivo .env.example para .env, "
-            "preencha a chave (aistudio.google.com/apikey) e abra o Elyder de novo."))
+            "preencha a chave (aistudio.google.com/apikey) e abra o Elyder de novo."), store=store)
 
-    provider = GeminiLiveProvider(api_key=settings.gemini_api_key, model=settings.model, voice=settings.voice)
+    provider = GeminiLiveProvider(api_key=settings.gemini_api_key, model=settings.model, voice=settings.voice,
+                                  language=settings.language)
     assistant = Assistant(
         provider, FakeMemory(settings.data_dir / "memories.json"), hud,
         ConversationStore(settings.data_dir / "conversation.json"),
         assistant_name=settings.assistant_name, user_name=settings.user_name,
+        language=settings.language, model=settings.model, voice=settings.voice or "",
         half_duplex=settings.half_duplex,
     )
-    window.run(settings, assistant, hud)
+    window.run(settings, assistant, hud, store=store,
+               catalog=GeminiCatalog(settings.gemini_api_key, settings.data_dir))
 
 
 if __name__ == "__main__":

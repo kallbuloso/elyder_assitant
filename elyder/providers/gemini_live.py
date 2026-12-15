@@ -87,10 +87,19 @@ class GeminiLiveProvider:
     input_rate = 16_000
     output_rate = 24_000
 
-    def __init__(self, *, api_key: str, model: str, voice: str | None = None) -> None:
+    def __init__(self, *, api_key: str, model: str, voice: str | None = None, language: str = "") -> None:
         self._client = genai.Client(api_key=api_key)
         self._model = model
         self._voice = voice
+        self._language = language
+
+    def configure(self, *, model: str, voice: str | None, language: str) -> None:
+        """Vale a partir da próxima conexão (o Assistant reconecta ao aplicar)."""
+        self._model, self._voice, self._language = model, voice or None, language
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     @contextlib.asynccontextmanager
     async def connect(self, *, system_instruction: str, tools: list[ToolSpec],
@@ -98,14 +107,16 @@ class GeminiLiveProvider:
         config: dict[str, Any] = {
             "response_modalities": ["AUDIO"],
             "system_instruction": system_instruction,
-            "input_audio_transcription": {},
+            # dica de idioma para a transcrição do que você fala (sem ela, detecção automática)
+            "input_audio_transcription": {"language_codes": [self._language]} if self._language else {},
             "output_audio_transcription": {},
             # sem compressão a sessão de áudio morre em ~15 min
             "context_window_compression": {"sliding_window": {}},
             # a conexão dura ~10 min; com o handle a próxima continua a conversa
             "session_resumption": {"handle": resume_handle},
         }
-        log.info("conectando em %s (%s)", self._model, "retomando" if resume_handle else "sessão nova")
+        log.info("conectando em %s, voz %s (%s)", self._model, self._voice or "padrão",
+                 "retomando" if resume_handle else "sessão nova")
         if self._voice:
             config["speech_config"] = {"voice_config": {"prebuilt_voice_config": {"voice_name": self._voice}}}
         if tools:

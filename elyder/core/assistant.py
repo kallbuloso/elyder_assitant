@@ -6,6 +6,7 @@ Não conhece pywebview nem o SDK do Gemini: só os contratos.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import logging
 from typing import Any
 
@@ -21,6 +22,12 @@ from .prompt import build_system
 log = logging.getLogger("elyder")
 
 END_OF_AUDIO = b""   # marcador na fila do microfone: o usuário desligou o mic
+CONFIRM_AFTER = 2.0  # sessão nova que dura isso sem cair conta como configuração aceita
+APPLY_TIMEOUT = 25.0
+
+
+class _Restart(Exception):
+    """Aplicar configurações pediu uma sessão nova."""
 
 
 def _root(e: BaseException) -> BaseException:
@@ -33,13 +40,15 @@ def _root(e: BaseException) -> BaseException:
 class Assistant:
     def __init__(self, provider: VoiceProvider, memory: Any, hud: Any,
                  conversation: ConversationStore, *, actions: ActionRegistry | None = None,
-                 assistant_name: str = "Elyder", user_name: str = "",
+                 assistant_name: str = "Elyder", user_name: str = "", language: str = "pt-BR",
+                 model: str = "", voice: str = "",
                  half_duplex: bool = True, mic_device: Any = None, speaker_device: Any = None) -> None:
         self.provider, self.memory, self.hud = provider, memory, hud
         self.conversation = conversation
         self.actions = actions if actions is not None else ActionRegistry.discover()
         self._action_context = {"memory": memory, "hud": hud, "conversation": conversation}
-        self.assistant_name, self.user_name = assistant_name, user_name
+        self.assistant_name, self.user_name, self.language = assistant_name, user_name, language
+        self.model, self.voice = model, voice
         self.half_duplex = half_duplex
         self.mic = Microphone(provider.input_rate, device=mic_device)
         self.speaker = Speaker(provider.output_rate, device=speaker_device)
@@ -57,11 +66,78 @@ class Assistant:
         self._via = ""                       # "voice" | "text": como o turno atual começou
         self._user_saved = self._asst_saved = True
         self._got_event = False
+        self._restart: asyncio.Event | None = None
+        self._connect_wait: asyncio.Future[str] | None = None
+        self._session_no = 0      # conta sessões abertas
+        self._live_session = 0    # a sessão aberta agora (0: nenhuma)
 
     def system_instruction(self, *, resuming: bool) -> str:
         """Com handle o servidor já tem o contexto; sem ele, vai o histórico salvo."""
         return build_system(assistant_name=self.assistant_name, user_name=self.user_name,
+                            language=self.language,
                             history=None if resuming else self.conversation.turns())
+
+    # ---- configurações ----
+    def identity(self) -> dict[str, str]:
+        return {"assistant_name": self.assistant_name, "user_name": self.user_name,
+                "language": self.language, "model": self.model, "voice": self.voice}
+
+    def request_apply(self, prefs: dict[str, str]) -> concurrent.futures.Future[str]:
+        """Da thread da GUI. O futuro devolve "" se a sessão nova abriu, ou a mensagem de erro
+        (nesse caso a configuração anterior já foi restaurada)."""
+        if self._loop is None:
+            fut: concurrent.futures.Future[str] = concurrent.futures.Future()
+            fut.set_result("o assistente ainda está iniciando")
+            return fut
+        return asyncio.run_coroutine_threadsafe(self._apply(prefs), self._loop)
+
+    async def _apply(self, prefs: dict[str, str]) -> str:
+        old = self.identity()
+        new = {**old, **{k: v for k, v in prefs.items() if k in old}}
+        if new == old:
+            return ""
+        # não corta a resposta no meio: espera o turno acabar (no máximo 30 s)
+        for _ in range(300):
+            if self._state not in ("speaking", "thinking") and not self.speaker.playing:
+                break
+            await asyncio.sleep(0.1)
+        log.info("aplicando configurações: %s", {k: v for k, v in new.items() if old[k] != v})
+        self._set_identity(new)
+        err = await self._reconnect()
+        if err:
+            log.warning("a configuração nova não conectou (%s); voltando à anterior", err)
+            self._set_identity(old)
+            await self._reconnect()
+        return err
+
+    def _set_identity(self, p: dict[str, str]) -> None:
+        self.assistant_name, self.user_name, self.language = p["assistant_name"], p["user_name"], p["language"]
+        self.model, self.voice = p["model"], p["voice"]
+        configure = getattr(self.provider, "configure", None)
+        if configure:
+            configure(model=p["model"], voice=p["voice"], language=p["language"])
+
+    async def _reconnect(self) -> str:
+        assert self._loop and self._restart
+        # a sessão antiga tem a identidade antiga: começa do zero, com o histórico no prompt
+        self.conversation.set_resume_handle(None)
+        fut: asyncio.Future[str] = self._loop.create_future()
+        self._connect_wait = fut
+        self._restart.set()
+        try:
+            return await asyncio.wait_for(fut, APPLY_TIMEOUT)
+        except TimeoutError:
+            return "a conexão com a configuração nova demorou demais"
+        finally:
+            self._connect_wait = None
+
+    def _resolve_connect(self, err: str) -> None:
+        if self._connect_wait and not self._connect_wait.done():
+            self._connect_wait.set_result(err)
+
+    def _confirm_session(self, n: int) -> None:
+        if self._live_session == n:
+            self._resolve_connect("")
 
     # ---- chamado pela UI (qualquer thread) ----
     def request_toggle_mic(self) -> None:
@@ -110,6 +186,7 @@ class Assistant:
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._main = asyncio.current_task()
+        self._restart = asyncio.Event()
         self.hud.set_history(self.conversation.turns())
         self.hud.state("idle")
         self.speaker.start()
@@ -120,6 +197,7 @@ class Assistant:
         dropped = False   # já caiu uma vez: a próxima tentativa é "reconectando"
         try:
             while True:
+                self._restart.clear()
                 opened = self._loop.time()
                 self.hud.connection("reconnecting" if dropped else "connecting")
                 handle = self.conversation.resume_handle
@@ -131,10 +209,18 @@ class Assistant:
                     ) as session:
                         log.info("sessão de voz aberta (%s)", "retomada" if handle else "nova, com histórico")
                         self.hud.connection("connected")
+                        self._session_no += 1
+                        self._live_session = self._session_no
+                        self._loop.call_later(CONFIRM_AFTER, self._confirm_session, self._session_no)
                         await self._session(session)
                 except Exception as e:  # queda de rede, fim de conexão, handle expirado, etc.
                     err = _root(e)
+                    self._live_session = 0
                     dropped = True
+                    if isinstance(err, _Restart):
+                        log.info("reconectando com as configurações novas")
+                        continue
+                    self._resolve_connect(f"{type(err).__name__}: {err}")
                     if "api key" in str(err).lower():
                         self.hud.connection("error", "A chave GEMINI_API_KEY foi recusada. "
                                                      "Confira o arquivo .env e reinicie o Elyder.")
@@ -151,7 +237,7 @@ class Assistant:
                     self._set_state("listening" if self._mic_on else "idle")
                     # backoff: reconexão rápida se a sessão durou, lenta se cai em loop
                     delay = 1.0 if self._loop.time() - opened > 30 else min(delay * 2, 30.0)
-                    await asyncio.sleep(delay)
+                    await self._backoff(delay)
         except asyncio.CancelledError:
             log.info("encerrando")
         finally:
@@ -160,6 +246,17 @@ class Assistant:
             self.mic.stop()
             self.speaker.stop()
             log.info("áudio fechado")
+
+    async def _backoff(self, delay: float) -> None:
+        """Espera antes de reconectar; aplicar configurações acorda antes da hora."""
+        assert self._restart
+        sleeper = asyncio.ensure_future(asyncio.sleep(delay))
+        waker = asyncio.ensure_future(self._restart.wait())
+        try:
+            await asyncio.wait({sleeper, waker}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            sleeper.cancel()
+            waker.cancel()
 
     async def _session(self, session: Any) -> None:
         async def sender() -> None:
@@ -183,7 +280,13 @@ class Assistant:
             async for ev in session.events():
                 await self._handle(ev, session)
 
+        async def restarter() -> None:
+            assert self._restart
+            await self._restart.wait()
+            raise _Restart()
+
         async with asyncio.TaskGroup() as tg:
+            tg.create_task(restarter())
             tg.create_task(sender())
             tg.create_task(text_sender())
             tg.create_task(receiver())

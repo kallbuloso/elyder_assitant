@@ -6,6 +6,11 @@
 # conversa real do usuário (texto puro)
 data/conversation.json
 data/conversation.tmp
+# preferências, cache do catálogo e amostras de voz (locais)
+data/settings.json
+data/settings.tmp
+data/cache/
+data/voice_samples/
 
 # ambiente e caches
 .venv/

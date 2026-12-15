@@ -1,5 +1,4 @@
 export default {
-  app: { name: 'Elyder' },
   connection: {
     connecting: 'Conectando',
     connected: 'Conectado',
@@ -30,7 +29,7 @@ export default {
     copied: 'Copiado'
   },
   composer: {
-    placeholder: 'Escreva para o Elyder…',
+    placeholder: 'Escreva para {name}…',
     send: 'Enviar',
     mic: 'Microfone',
     micTitle: 'Falar (Espaço)'
@@ -38,5 +37,89 @@ export default {
   empty: {
     title: 'Como posso ajudar?',
     text: 'Fale ou escreva para começar. A conversa fica salva entre uma abertura e outra.'
+  },
+  settings: {
+    quick: {
+      menu: 'Tema, idioma e configurações',
+      theme: 'Tema',
+      language: 'Idioma',
+      switching: 'Trocando o idioma e reconectando…',
+      assistant: 'Configurações do assistente…',
+      changed: 'A tela e a conversa agora estão em português.',
+      voiceMismatch: 'A voz atual é de outro idioma e pode soar com sotaque.',
+      chooseVoice: 'Escolher voz',
+      failed: 'Não deu para trocar o idioma: {error}'
+    },
+    tabs: { identity: 'Identidade', voice: 'Voz', model: 'Modelo' },
+    title: 'Configurações do assistente',
+    open: 'Abrir configurações',
+    close: 'Fechar',
+    source: { env: 'definido no .env', environment: 'definido no ambiente' },
+    look: { title: 'Aparência', sub: 'Muda na hora.', dark: 'Escuro', light: 'Claro', system: 'Sistema', hint: 'Sistema acompanha o tema do Windows.' },
+    lang: { title: 'Idioma', sub: 'A tela muda na hora; a conversa muda ao aplicar.' },
+    identity: {
+      title: 'Identidade',
+      sub: 'Como o assistente se chama e como trata você.',
+      assistant: 'Nome do assistente',
+      user: 'Seu nome',
+      userPlaceholder: 'Como prefere ser chamado (opcional)',
+      required: 'O assistente precisa de um nome.'
+    },
+    voice: {
+      title: 'Voz',
+      tab: 'Voz',
+      sub: 'Vozes em {lang} e as clássicas, que falam vários idiomas.',
+      search: 'Buscar por nome ou estilo…',
+      all: 'Todas',
+      female: 'Fem.',
+      male: 'Masc.',
+      anyPitch: 'Tom',
+      native: 'Nativas · {lang}',
+      classic: 'Clássicas · vários idiomas',
+      default: 'Padrão do modelo',
+      defaultDesc: 'A voz que o modelo usa quando nenhuma é escolhida.',
+      listen: 'Ouvir',
+      generating: 'Gerando…',
+      stop: 'Parar',
+      none: 'Nenhuma voz com esses filtros.',
+      hint: 'A primeira amostra de cada voz é gerada com o nome atual e fica guardada.',
+      mismatch: 'A voz escolhida é de outro idioma e pode soar com sotaque.',
+      showNative: 'Ver vozes do idioma',
+      other: 'Outro idioma',
+      loading: 'Carregando vozes…',
+      gender: { female: 'feminina', male: 'masculina', neutral: 'neutra' },
+      pitch: { low: 'Grave', medium: 'Médio', high: 'Agudo' },
+      context: {
+        'Enterprise Agent': 'atendimento',
+        'Conversational / Edu': 'conversa',
+        'Content & Media': 'narração',
+        'Growth & Marketing': 'publicidade',
+        'Wellness & Culture': 'bem-estar',
+        'Entertainment & Gaming': 'entretenimento',
+        Conversational: 'conversa'
+      }
+    },
+    model: {
+      title: 'Modelo',
+      sub: 'Modelos de conversa ao vivo da sua conta.',
+      recommended: 'recomendado',
+      preview: 'prévia',
+      loading: 'Carregando modelos…'
+    },
+    current: 'atual',
+    stale: 'Sem conexão: mostrando a última lista salva.',
+    offline: 'Sem a chave da API não dá para listar vozes e modelos.',
+    retry: 'Tentar de novo',
+    footer: {
+      idle: 'Nenhuma mudança para aplicar.',
+      pending: '{n} mudança para aplicar. O assistente reconecta e mantém a conversa. | {n} mudanças para aplicar. O assistente reconecta e mantém a conversa.',
+      undo: 'Desfazer',
+      apply: 'Aplicar',
+      applying: 'Aplicando…'
+    },
+    applied: 'O assistente já está com a configuração nova.',
+    appliedTitle: 'Aplicado',
+    failed: 'A configuração nova não conectou e a anterior foi mantida: {error}',
+    failedTitle: 'Não deu para aplicar'
   }
 }

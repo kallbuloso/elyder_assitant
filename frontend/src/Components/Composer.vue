@@ -2,6 +2,7 @@
 import { api } from '@/bridge'
 
 const chat = useChatStore()
+const settings = useSettingsStore()
 const { t } = useI18n()
 const text = ref('')
 const input = ref(null)
@@ -23,7 +24,7 @@ const onKeydown = (e) => {
 
 // Espaço fora de campos de texto liga/desliga o microfone (push-to-talk)
 useEventListener(window, 'keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || chat.blocked) return
+  if (e.code !== 'Space' || e.repeat || chat.blocked || settings.open) return
   if (/INPUT|TEXTAREA|BUTTON|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return
   e.preventDefault()
   api.toggleMic()
@@ -45,8 +46,8 @@ useEventListener(window, 'keydown', (e) => {
         type="textarea"
         :autosize="{ minRows: 1, maxRows: 6 }"
         resize="none"
-        :placeholder="t('composer.placeholder')"
-        :aria-label="t('composer.placeholder')"
+        :placeholder="t('composer.placeholder', { name: settings.displayName })"
+        :aria-label="t('composer.placeholder', { name: settings.displayName })"
         :disabled="chat.blocked"
         class="field"
         @keydown="onKeydown"
@@ -105,12 +106,12 @@ useEventListener(window, 'keydown', (e) => {
   border-radius: 12px;
   border: 0;
   background: var(--ely-peach);
-  color: #0b1214;
+  color: var(--ely-peach-ink);
 }
 .send:hover,
 .send:focus-visible {
-  background: #f6b897;
-  color: #0b1214;
+  background: var(--ely-peach-hover);
+  color: var(--ely-peach-ink);
 }
 .send.is-disabled,
 .send.is-disabled:hover {

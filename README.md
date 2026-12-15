@@ -30,6 +30,24 @@ Digite e tecle Enter (Shift+Enter quebra linha), ou ligue o microfone no orb ou 
 Espaço fora do campo; Espaço de novo quando terminar de falar.
 Sem `GEMINI_API_KEY` a janela abre mesmo assim e explica o que falta.
 
+### Configurações
+
+A engrenagem no cabeçalho abre um menu com o que vale na hora:
+- **Tema:** escuro, claro ou o do Windows.
+- **Idioma:** português ou inglês, na tela e na conversa. O assistente reconecta
+  (2 a 3 s) mantendo a conversa.
+- **Configurações do assistente…**, que abre o painel com três abas:
+  - **Identidade:** o nome do assistente e o seu;
+  - **Voz:** vozes do idioma e as clássicas, com filtros e amostra ("Ouvir");
+  - **Modelo:** modelos de conversa ao vivo da conta.
+
+O que está no painel só vale depois de **Aplicar**. O assistente reconecta mantendo a
+conversa e, se a configuração nova falhar, volta à anterior.
+
+O que é salvo pela tela fica em `data/settings.json` e vale mais que o `.env`, que vira
+só o valor inicial (ADR 0003). O cache de vozes e modelos (24 h) e as amostras de voz
+ficam em `data/cache/` e `data/voice_samples/`, todos fora do git.
+
 ### Mexer na interface
 
 ```powershell
@@ -48,11 +66,13 @@ Organizada no estilo do Jarvis (pastas por responsabilidade), dentro do pacote `
 | Caminho | Papel |
 |---|---|
 | `main.py` | Ponto de entrada: carrega `Settings`, monta as peças, abre a janela. `--mic` testa o microfone. |
-| `elyder/config.py` | Lê o `.env` num `Settings` imutável. |
+| `elyder/config.py` | Monta o `Settings`: preferências da tela > `.env` > ambiente > padrão, com a origem de cada valor. |
+| `elyder/settings_store.py` | Lê, valida e grava `data/settings.json`. |
+| `elyder/providers/gemini_catalog.py` | Lista modelos e vozes (com cache) e gera as amostras de voz. |
 | `elyder/core/assistant.py` | Orquestrador e máquina de estados (idle → listening → thinking → speaking); texto, turnos e retomada. |
 | `elyder/core/contracts.py` | Eventos de voz, `VoiceProvider`, `MemoryProvider`. Tudo trocável passa por aqui. |
 | `elyder/core/action_loader.py` | Descobre `elyder/actions/*.py`, valida e despacha as ferramentas do modelo. |
-| `elyder/core/prompt.py` + `prompts/system.md` | Instrução de sistema: identidade, data/hora e, sem handle, o histórico. |
+| `elyder/core/prompt.py` + `prompts/system.<idioma>.md` | Instrução de sistema por idioma: identidade, data/hora e, sem handle, o histórico. |
 | `elyder/core/audio.py` | Mic 16 kHz / alto-falante 24 kHz, PCM16, nível RMS. |
 | `elyder/actions/` | Uma ação por arquivo (hoje: `recall_memory`). |
 | `elyder/providers/gemini_live.py` | Único arquivo que conhece o SDK do Gemini. |
@@ -63,6 +83,7 @@ Organizada no estilo do Jarvis (pastas por responsabilidade), dentro do pacote `
 | `frontend/` | Interface em Vue 3 + Vite + Element Plus, com as convenções do breeze-element-plus (ADR 0002). |
 | `frontend/src/bridge.js` | Recebe `window.hud.*` do Python e chama `window.pywebview.api.*`. |
 | `frontend/src/Stores/chat.js` | Estado da tela (Pinia): mensagens, dias, voz, conexão. |
+| `frontend/src/Stores/settings.js` | Configurações: aplicadas × pendentes, catálogo e amostras. |
 | `frontend/src/Components/` | Um componente por peça: cabeçalho, mensagens, orb, campo, faixas de estado. |
 
 ## Ações (ferramentas do modelo)

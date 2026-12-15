@@ -14,9 +14,47 @@
   --ely-answer: #f3ddd1;
   --ely-amber: #f0c27a;
   --ely-red: #f08a7a;
+  --ely-hover: #1a282c;
+  --ely-peach-ink: #0b1214;
+  --ely-peach-hover: #f6b897;
   --ely-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --ely-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
   --ely-column: 760px;
+}
+
+/* tema claro: mesmos papéis, outra paleta (contraste AA nos textos) */
+html:not(.dark) {
+  color-scheme: light;
+  --ely-bg: #f4f7f7;
+  --ely-surface: #ffffff;
+  --ely-raised: #eaf1f1;
+  --ely-hover: #e2ebeb;
+  --ely-line: #dbe5e5;
+  --ely-line-2: #c3d2d2;
+  --ely-ink: #122022;
+  --ely-ink-2: #465a5d;
+  --ely-ink-3: #5d7073;
+  --ely-teal: #137a73;
+  --ely-answer: #3a2a22;
+  --ely-peach: #e0875f;
+  --ely-peach-hover: #d27448;
+  --ely-peach-ink: #ffffff;
+  --ely-amber: #8a5d0c;
+  --ely-red: #b3392f;
+  --el-color-primary: #2a8f88;
+  --el-color-primary-light-3: #5fb0aa;
+  --el-color-primary-light-5: #8fc9c4;
+  --el-color-primary-light-7: #bfe0dd;
+  --el-color-primary-light-8: #d4eae8;
+  --el-color-primary-light-9: #eaf5f4;
+  --el-color-primary-dark-2: #237a74;
+  --el-bg-color: var(--ely-surface);
+  --el-bg-color-page: var(--ely-bg);
+  --el-fill-color-blank: transparent;
+  --el-border-color: var(--ely-line-2);
+  --el-text-color-primary: var(--ely-ink);
+  --el-text-color-regular: var(--ely-ink-2);
+  --el-font-family: var(--ely-sans);
 }
 
 html.dark {

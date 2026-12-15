@@ -7,6 +7,15 @@ import IconCopy from '~icons/ri/file-copy-line'
 import IconMic from '~icons/ri/mic-line'
 import IconMicOff from '~icons/ri/mic-off-line'
 import IconRefresh from '~icons/ri/refresh-line'
+import IconAlertTri from '~icons/ri/alert-line'
+import IconClose from '~icons/ri/close-line'
+import IconContrast from '~icons/ri/contrast-2-line'
+import IconLoader from '~icons/ri/loader-4-line'
+import IconMoon from '~icons/ri/moon-line'
+import IconPlay from '~icons/ri/play-fill'
+import IconSettings from '~icons/ri/settings-3-line'
+import IconStop from '~icons/ri/stop-fill'
+import IconSun from '~icons/ri/sun-line'
 
 const icons = {
   'ri:error-warning-line': IconAlert,
@@ -15,7 +24,16 @@ const icons = {
   'ri:file-copy-line': IconCopy,
   'ri:mic-line': IconMic,
   'ri:mic-off-line': IconMicOff,
-  'ri:refresh-line': IconRefresh
+  'ri:refresh-line': IconRefresh,
+  'ri:alert-line': IconAlertTri,
+  'ri:close-line': IconClose,
+  'ri:contrast-2-line': IconContrast,
+  'ri:loader-4-line': IconLoader,
+  'ri:moon-line': IconMoon,
+  'ri:play-fill': IconPlay,
+  'ri:settings-3-line': IconSettings,
+  'ri:stop-fill': IconStop,
+  'ri:sun-line': IconSun
 }
 
 const props = defineProps({

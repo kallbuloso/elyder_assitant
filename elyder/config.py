@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import dotenv_values
+
+from .settings_store import DEFAULTS, ENV_NAMES, SettingsStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,6 +21,8 @@ class Settings:
     voice: str | None = None
     assistant_name: str = "Elyder"
     user_name: str = ""
+    language: str = "pt-BR"
+    theme: str = "dark"
     half_duplex: bool = True
     log_level: str = "INFO"
     debug: bool = False
@@ -26,10 +30,21 @@ class Settings:
     ui_dev_url: str = "http://localhost:5173"
     env_file: bool = False      # existe .env na raiz
     key_source: str = ""        # ".env" | "ambiente" | "" (sem chave)
+    # de onde veio cada preferência: "tela" | ".env" | "ambiente" | "padrão"
+    sources: dict[str, str] = field(default_factory=dict)
+
+    def prefs(self) -> dict[str, str]:
+        """As preferências editáveis pela tela, com os valores em uso."""
+        return {"language": self.language, "theme": self.theme, "assistant_name": self.assistant_name,
+                "user_name": self.user_name, "voice": self.voice or "", "model": self.model}
 
     @property
     def data_dir(self) -> Path:
         return self.root / "data"
+
+    @property
+    def settings_file(self) -> Path:
+        return self.data_dir / "settings.json"
 
     @property
     def frontend_dist(self) -> Path:
@@ -47,13 +62,34 @@ def load_settings(root: Path = ROOT) -> Settings:
 
     key = (env("GEMINI_API_KEY") or "").strip()
     key_source = (".env" if file.get("GEMINI_API_KEY", "").strip() else "ambiente") if key else ""
+
+    # Preferências (ADR 0003): tela (settings.json) > .env > ambiente > padrão
+    saved = SettingsStore(root / "data" / "settings.json").values()
+    prefs: dict[str, str] = {}
+    sources: dict[str, str] = {}
+    for name, default in DEFAULTS.items():
+        var = ENV_NAMES[name]
+        if name in saved:
+            prefs[name], sources[name] = saved[name], "tela"
+        elif var and (file.get(var) or "").strip():
+            prefs[name], sources[name] = file[var].strip(), ".env"
+        elif var and var not in file and (os.getenv(var) or "").strip():
+            prefs[name], sources[name] = os.environ[var].strip(), "ambiente"
+        else:
+            prefs[name], sources[name] = default, "padrão"
+    if prefs["language"] not in ("pt-BR", "en"):
+        prefs["language"], sources["language"] = "pt-BR", "padrão"
+
     return Settings(
         root=root,
         gemini_api_key=key,
-        model=env("ELYDER_MODEL") or "gemini-3.8-live",
-        voice=env("ELYDER_VOICE") or None,
-        assistant_name=env("ELYDER_NAME") or "Elyder",
-        user_name=env("ELYDER_USER_NAME", "").strip(),
+        model=prefs["model"],
+        voice=prefs["voice"] or None,
+        assistant_name=prefs["assistant_name"],
+        user_name=prefs["user_name"],
+        language=prefs["language"],
+        theme=prefs["theme"],
+        sources=sources,
         half_duplex=env("ELYDER_HALF_DUPLEX", "1") != "0",
         log_level=env("ELYDER_LOG", "INFO"),
         debug=env("ELYDER_DEBUG") == "1",
