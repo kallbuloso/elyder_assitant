@@ -6,7 +6,17 @@ import { setUiLanguage } from '../locales/i18n'
  *  O idioma também reconecta, mas é aplicado na hora pelo menu rápido. */
 export const APPLY_KEYS = ['assistant_name', 'user_name', 'voice', 'model']
 
-const DEFAULTS = { language: 'pt-BR', theme: 'dark', assistant_name: 'Elyder', user_name: '', voice: '', model: 'gemini-3.8-live' }
+const DEFAULTS = {
+  language: 'pt-BR',
+  theme: 'dark',
+  assistant_name: 'Elyder',
+  user_name: '',
+  voice: '',
+  model: 'gemini-3.8-live',
+  mic_device: '', // nome do aparelho; '' = padrão do sistema
+  speaker_device: '',
+  half_duplex: '1'
+}
 
 /** Prefixo de idioma no id da voz (pt-br-advisor-1 → pt-BR); clássicas não têm. */
 export function voiceLanguage(id) {
@@ -24,7 +34,10 @@ export function voiceFits(id, language) {
 export function filterVoices(items, { q = '', gender = '', pitch = '' } = {}) {
   const query = q.trim().toLowerCase()
   return items.filter(
-    (v) => (!gender || v.gender === gender) && (!pitch || v.pitch === pitch) && (!query || `${v.name} ${v.description} ${v.context} ${v.id}`.toLowerCase().includes(query))
+    (v) =>
+      (!gender || v.gender === gender) &&
+      (!pitch || v.pitch === pitch) &&
+      (!query || `${v.name} ${v.description} ${v.context} ${v.accent || ''} ${v.persona || ''} ${v.id}`.toLowerCase().includes(query))
   )
 }
 
@@ -33,15 +46,18 @@ export const useSettingsStore = defineStore('settings', {
     loaded: false,
     online: true,
     open: false,
-    tab: 'identity', // aba do painel: identity | voice | model
+    tab: 'identity', // aba do painel: identity | voice | model | key
     switchingLanguage: false,
     applied: { ...DEFAULTS },
     draft: { ...DEFAULTS },
     sources: {},
+    key: { saved: true, vault: true }, // a chave em si nunca chega aqui
+    savingKey: false,
     applying: false,
     models: { items: [], stale: false, error: '', loading: false },
     voices: {}, // por idioma: { items, stale, error, loading }
     filter: { q: '', gender: '', pitch: '' },
+    audio: { inputs: [], outputs: [], missing: { mic: false, speaker: false }, saving: false },
     sample: { id: '', state: '' } // state: loading | playing
   }),
 
@@ -50,7 +66,15 @@ export const useSettingsStore = defineStore('settings', {
     /** Nome mostrado na tela: o rascunho, para ver a mudança enquanto digita. */
     displayName: (s) => s.draft.assistant_name.trim() || s.applied.assistant_name,
     nameValid: (s) => s.draft.assistant_name.trim().length > 0,
-    voiceMismatch: (s) => !voiceFits(s.draft.voice, s.draft.language)
+    voiceMismatch: (s) => !voiceFits(s.draft.voice, s.draft.language),
+    /** O modelo do rascunho aceita vozes nativas? Sem a lista de modelos não bloqueia: o app confere ao aplicar. */
+    nativeOk: (s) => s.models.items.find((m) => m.id === s.draft.model)?.native_voices !== false,
+    /** Modelo que aceita vozes nativas, para oferecer a troca. */
+    nativeModel: (s) => s.models.items.find((m) => m.native_voices) || null,
+    /** Voz nativa escolhida num modelo que falaria com a voz padrão. */
+    voiceUnsupported() {
+      return !!voiceLanguage(this.draft.voice) && !this.nativeOk
+    }
   },
 
   actions: {
@@ -61,6 +85,7 @@ export const useSettingsStore = defineStore('settings', {
       this.draft = { ...this.applied }
       this.sources = r.sources || {}
       this.online = r.online !== false
+      if (r.key) this.key = r.key
       this.loaded = true
       setUiLanguage(this.draft.language)
     },
@@ -93,6 +118,30 @@ export const useSettingsStore = defineStore('settings', {
       } finally {
         this.switchingLanguage = false
       }
+    },
+
+    /** Testa e guarda a chave. Devolve { error } ou { warning } (Cofre indisponível). */
+    async setApiKey(key) {
+      if (this.savingKey) return { error: '' }
+      this.savingKey = true
+      try {
+        const r = await api.setApiKey(key)
+        if (!r?.ok) return { error: r?.error || 'erro desconhecido' }
+        const wasRunning = this.key.saved
+        await this.load() // catálogo e status novos
+        if (!wasRunning) this.models = { items: [], stale: false, error: '', loading: false }
+        return { warning: r.warning || '' }
+      } finally {
+        this.savingKey = false
+      }
+    },
+
+    async removeApiKey() {
+      const r = await api.removeApiKey()
+      if (!r?.ok) return r?.error || 'erro desconhecido'
+      this.open = false
+      await this.load()
+      return ''
     },
 
     openPanel(tab = this.tab) {
@@ -146,6 +195,36 @@ export const useSettingsStore = defineStore('settings', {
       } finally {
         entry.loading = false
       }
+    },
+
+    async loadAudio() {
+      const r = await api.audioDevices()
+      if (r?.inputs) Object.assign(this.audio, { inputs: r.inputs, outputs: r.outputs, missing: r.missing })
+    },
+
+    /** Microfone, alto-falante e meio-duplex valem na hora (sem reconectar).
+     *  Devolve '' ou a mensagem de erro (o aparelho anterior continua). */
+    async setAudio(patch) {
+      const clean = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, typeof v === 'boolean' ? (v ? '1' : '0') : v]))
+      this.audio.saving = true
+      try {
+        const r = await api.setAudio(clean)
+        if (!r?.ok) return r?.error || 'erro desconhecido'
+        Object.assign(this.applied, clean)
+        Object.assign(this.draft, clean)
+        for (const k of Object.keys(clean)) this.sources[k] = 'tela'
+        if (r.inputs) Object.assign(this.audio, { inputs: r.inputs, outputs: r.outputs, missing: r.missing })
+        return ''
+      } finally {
+        this.audio.saving = false
+      }
+    },
+
+    /** Apaga a conversa e começa do zero. Devolve { error } ou { warning }. */
+    async clearConversation() {
+      const r = await api.clearConversation()
+      if (!r?.ok) return { error: r?.error || 'erro desconhecido' }
+      return { warning: r.warning || '' }
     },
 
     /** Busca a amostra (gera na primeira vez) e devolve o data URL; o componente toca. */

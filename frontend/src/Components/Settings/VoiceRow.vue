@@ -3,9 +3,13 @@ const props = defineProps({
   voice: { type: Object, required: true },
   tags: { type: String, default: '' },
   inlineDescription: { type: Boolean, default: false },
-  playable: { type: [Boolean, String], default: true }
+  playable: { type: [Boolean, String], default: true },
+  disabled: { type: Boolean, default: false } // dá para ouvir, não para escolher
 })
-defineEmits(['choose', 'play'])
+const emit = defineEmits(['choose', 'play'])
+const choose = () => {
+  if (!props.disabled) emit('choose', props.voice.id)
+}
 
 const settings = useSettingsStore()
 const { t } = useI18n()
@@ -21,10 +25,11 @@ const playState = computed(() => (settings.sample.id === props.voice.id ? settin
     role="radio"
     tabindex="0"
     :aria-checked="selected"
+    :aria-disabled="disabled || undefined"
     :title="inlineDescription ? undefined : voice.description"
-    @click="$emit('choose', voice.id)"
-    @keydown.enter.prevent="$emit('choose', voice.id)"
-    @keydown.space.prevent="$emit('choose', voice.id)"
+    @click="choose"
+    @keydown.enter.prevent="choose"
+    @keydown.space.prevent="choose"
   >
     <span
       class="radio"
@@ -71,7 +76,11 @@ const playState = computed(() => (settings.sample.id === props.voice.id ? settin
     >
       <template v-if="tags">{{ tags }}</template>
       <template v-if="tags && inlineDescription && voice.description"> — </template>
-      <template v-if="inlineDescription">{{ voice.description }}</template>
+      <span
+        v-if="inlineDescription"
+        :lang="voice.classic === undefined ? undefined : 'en'"
+        >{{ voice.description }}</span
+      >
     </span>
   </div>
 </template>
@@ -89,6 +98,14 @@ const playState = computed(() => (settings.sample.id === props.voice.id ? settin
 }
 .voice:hover {
   background: var(--ely-hover);
+}
+.voice[aria-disabled='true'] {
+  cursor: default;
+}
+.voice[aria-disabled='true'] .radio,
+.voice[aria-disabled='true'] .name,
+.voice[aria-disabled='true'] .desc {
+  opacity: 0.55;
 }
 .voice:focus-visible {
   outline: 2px solid var(--ely-teal-2);

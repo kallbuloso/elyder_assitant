@@ -18,13 +18,16 @@ from typing import Any
 from google import genai
 
 from ..core.contracts import AudioOut, TurnComplete
-from .gemini_live import GeminiLiveProvider
+from .gemini_live import NATIVE_VOICE_MODELS, GeminiLiveProvider, is_native_voice
 
 log = logging.getLogger("elyder.catalog")
 
 CACHE_TTL = 24 * 3600
-# modelos Live que não servem para conversa
-_NOT_CHAT = ("transcribe", "translate", "robotics")
+# modelos Live que não servem para conversa; o extended-thinking nem conecta sem nível de
+# raciocínio, que o app não envia
+_NOT_CHAT = ("transcribe", "translate", "robotics", "extended-thinking")
+# sobe quando o formato do cache muda, para não usar a lista velha
+_CACHE_VERSION = 2
 RECOMMENDED_MODEL = "gemini-3.8-live"
 # a API filtra por região; a tela trabalha com estes dois idiomas
 _API_LANGUAGE = {"pt-BR": "pt-BR", "en": "en-US"}
@@ -44,10 +47,13 @@ def is_chat_model(name: str, actions: list[str]) -> bool:
 def is_classic_voice(voice_id: str) -> bool:
     """As 30 vozes pré-prontas originais (kore, puck…) falam vários idiomas; as novas têm
     idioma no id (pt-br-advisor-1)."""
-    return "-" not in voice_id
+    return not is_native_voice(voice_id)
 
 
 class GeminiCatalog:
+    def set_api_key(self, api_key: str) -> None:
+        self._api_key, self._client = api_key, None
+
     def __init__(self, api_key: str, data_dir: Path) -> None:
         self._api_key = api_key
         self._client: genai.Client | None = None
@@ -68,7 +74,8 @@ class GeminiCatalog:
                 name = (m.name or "").removeprefix("models/")
                 if is_chat_model(name, list(getattr(m, "supported_actions", None) or [])):
                     out.append({"id": name, "name": m.display_name or name,
-                                "preview": "preview" in name, "recommended": name == RECOMMENDED_MODEL})
+                                "preview": "preview" in name, "recommended": name == RECOMMENDED_MODEL,
+                                "native_voices": name in NATIVE_VOICE_MODELS})
             out.sort(key=lambda x: (not x["recommended"], x["preview"], x["name"]))
             return out
         return self._cached("models", fetch)
@@ -103,14 +110,18 @@ class GeminiCatalog:
     def _voice(v: Any, *, classic: bool) -> dict[str, Any]:
         return {"id": v.id, "name": v.display_name or v.id, "gender": v.gender or "",
                 "pitch": v.pitch or "", "context": (v.context or "").split("|")[0].strip(),
-                "description": v.description or "", "language": v.language_code or "", "classic": classic}
+                "description": v.description or "", "language": v.language_code or "",
+                "accent": v.accent or "", "persona": v.persona or "", "classic": classic}
 
     # ---- amostras ----
     def sample(self, voice: str, *, name: str, language: str, model: str) -> str:
         """Devolve um data URL WAV com a voz dizendo uma frase com o nome atual. Gera uma vez
-        por voz, idioma e nome; depois lê do disco."""
+        por voz, idioma e nome; depois lê do disco. Voz nativa num modelo que não a aceita é
+        gerada num que aceita: a amostra mostra a voz de verdade, não a padrão."""
+        if is_native_voice(voice) and model not in NATIVE_VOICE_MODELS:
+            model = min(NATIVE_VOICE_MODELS)
         text = _SAMPLE_TEXT.get(language, _SAMPLE_TEXT["pt-BR"]).format(name=name)
-        key = hashlib.sha1(f"{voice}|{language}|{text}".encode()).hexdigest()[:12]
+        key = hashlib.sha1(f"{voice}|{language}|{model}|{text}".encode()).hexdigest()[:12]
         path = self._samples / f"{voice}-{key}.wav"
         if not path.exists():
             pcm = asyncio.run(self._speak(voice, text, language, model))
@@ -146,7 +157,7 @@ class GeminiCatalog:
 
     # ---- cache ----
     def _cached(self, name: str, fetch: Any) -> dict[str, Any]:
-        path = self._cache / f"{name}.json"
+        path = self._cache / f"{name}-v{_CACHE_VERSION}.json"
         cached = None
         if path.exists():
             try:

@@ -39,6 +39,10 @@ class HudBridge:
     def state(self, s: str) -> None:
         self._call("setState", s, sticky=True)
 
+    def mic(self, on: bool) -> None:
+        """Microfone ligado ou desligado (o ícone do botão segue isto, não o estado de voz)."""
+        self._call("setMic", bool(on), sticky=True)
+
     def set_level(self, v: float) -> None:
         self._level = v
 

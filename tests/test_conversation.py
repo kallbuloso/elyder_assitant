@@ -161,7 +161,7 @@ def test_rejected_api_key_shows_error(monkeypatch, tmp_path):
     a, hud = _assistant(monkeypatch, BadKey(None), ConversationStore(tmp_path / "c.json"))
     _run(a, seconds=0.1)
     errors = [c for c in hud.calls if c[0] == "connection" and c[1] == "error"]
-    assert errors and "GEMINI_API_KEY" in errors[0][2]
+    assert errors and "aba Chave" in errors[0][2]
 
 
 def test_old_turns_without_via_still_load(tmp_path):
@@ -174,25 +174,23 @@ def test_old_turns_without_via_still_load(tmp_path):
     assert ConversationStore(p).turns()[1]["via"] == "voice"
 
 
-def test_env_file_wins_over_inherited_variables(monkeypatch, tmp_path):
-    """Validação do Slice 03: o terminal herdava cópias antigas e o .env era ignorado."""
+def test_dev_flags_come_from_environment_not_env_file(monkeypatch, tmp_path):
+    """Sem .env (Slice 06): flags de dev só por variável de ambiente; a chave nunca vem dali."""
     from elyder.config import load_settings
+    (tmp_path / ".env").write_text("ELYDER_UI_DEV=1\nELYDER_LOG=DEBUG\n", encoding="utf-8")
+    monkeypatch.delenv("ELYDER_UI_DEV", raising=False)
+    monkeypatch.delenv("ELYDER_LOG", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "herdada")
-    monkeypatch.setenv("ELYDER_UI_DEV", "0")
-    (tmp_path / ".env").write_text("GEMINI_API_KEY=do-arquivo\nELYDER_UI_DEV=1\n", encoding="utf-8")
     s = load_settings(tmp_path)
-    assert (s.gemini_api_key, s.ui_dev, s.key_source) == ("do-arquivo", True, ".env")
-
-    (tmp_path / ".env").write_text("GEMINI_API_KEY=\n", encoding="utf-8")   # chave apagada no .env
-    assert load_settings(tmp_path).gemini_api_key == ""
-
-    (tmp_path / ".env").unlink()   # sem .env: vale o ambiente, e o log avisa
-    s = load_settings(tmp_path)
-    assert (s.gemini_api_key, s.key_source, s.env_file) == ("herdada", "ambiente", False)
+    assert (s.ui_dev, s.log_level, s.gemini_api_key) == (False, "INFO", "")   # o arquivo não vale
+    monkeypatch.setenv("ELYDER_UI_DEV", "1")
+    assert load_settings(tmp_path).ui_dev is True
 
 
 def test_ui_reload_gets_history_and_state_back():
     """Validação do Slice 03: recarregar a página (Vite) deixava a tela vazia e “Conectando”."""
+    from types import SimpleNamespace
+
     from elyder.gui.bridge import HudBridge
     from elyder.gui.window import Api
 
@@ -213,7 +211,7 @@ def test_ui_reload_gets_history_and_state_back():
     hud = HudBridge()
     win = Window()
     hud.attach(win)
-    api = Api(Assistant(hud), hud)
+    api = Api(SimpleNamespace(assistant=Assistant(hud), catalog=None, running=True), hud)
     hud.connection("connecting")
     hud.connection("connected")
     hud.state("idle")

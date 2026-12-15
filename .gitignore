@@ -1,7 +1,6 @@
 # segredos e configuração local
 .env
 .env.*
-!.env.example
 
 # conversa real do usuário (texto puro)
 data/conversation.json
@@ -30,3 +29,8 @@ docs/
 
 # configuração local de ferramentas
 .claude/
+
+# banco de configurações (local)
+data/*.db
+data/*.db-*
+data/*.corrompido

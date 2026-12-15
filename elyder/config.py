@@ -1,14 +1,16 @@
-"""Configuração do Elyder: lê o `.env` uma vez e entrega um `Settings` imutável."""
+"""Configuração do Elyder: monta um `Settings` imutável a partir do banco, do Cofre e das flags de dev."""
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from dotenv import dotenv_values
+from .settings_db import DEFAULTS, SettingsDB
 
-from .settings_store import DEFAULTS, ENV_NAMES, SettingsStore
+log = logging.getLogger("elyder")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,69 +18,59 @@ ROOT = Path(__file__).resolve().parents[1]
 @dataclass(frozen=True)
 class Settings:
     root: Path
-    gemini_api_key: str
+    gemini_api_key: str = field(repr=False)
     model: str = "gemini-3.8-live"
     voice: str | None = None
     assistant_name: str = "Elyder"
     user_name: str = ""
     language: str = "pt-BR"
     theme: str = "dark"
+    mic_device: str = ""        # nome do aparelho; "" = padrão do sistema
+    speaker_device: str = ""
     half_duplex: bool = True
     log_level: str = "INFO"
     debug: bool = False
     ui_dev: bool = False      # ELYDER_UI_DEV=1: janela abre o servidor do Vite (npm run dev)
     ui_dev_url: str = "http://localhost:5173"
-    env_file: bool = False      # existe .env na raiz
-    key_source: str = ""        # ".env" | "ambiente" | "" (sem chave)
-    # de onde veio cada preferência: "tela" | ".env" | "ambiente" | "padrão"
+    # de onde veio cada preferência: "tela" | "importado" | "padrão"
     sources: dict[str, str] = field(default_factory=dict)
 
     def prefs(self) -> dict[str, str]:
         """As preferências editáveis pela tela, com os valores em uso."""
         return {"language": self.language, "theme": self.theme, "assistant_name": self.assistant_name,
-                "user_name": self.user_name, "voice": self.voice or "", "model": self.model}
+                "user_name": self.user_name, "voice": self.voice or "", "model": self.model,
+                "mic_device": self.mic_device, "speaker_device": self.speaker_device,
+                "half_duplex": "1" if self.half_duplex else "0"}
 
     @property
     def data_dir(self) -> Path:
         return self.root / "data"
 
     @property
-    def settings_file(self) -> Path:
-        return self.data_dir / "settings.json"
+    def db_file(self) -> Path:
+        return self.data_dir / "elyder.db"
 
     @property
     def frontend_dist(self) -> Path:
         return self.root / "frontend" / "dist" / "index.html"
 
 
-def load_settings(root: Path = ROOT) -> Settings:
-    # O .env manda: o que está nele vence variáveis herdadas do terminal (o VS Code e
-    # `$env:` deixam cópias antigas lá). Sem .env, valem só as variáveis de ambiente.
-    path = root / ".env"
-    file = {k: v for k, v in dotenv_values(path).items() if v is not None} if path.exists() else {}
+def load_settings(root: Path = ROOT, *, db: SettingsDB | None = None, vault: Any = None) -> Settings:
+    """Preferências só do banco (ou padrão) e chave só do Cofre (ADR 0004). Sem .env: as
+    flags de desenvolvedor vêm de variáveis de ambiente ($env:ELYDER_UI_DEV=1)."""
+    env = os.getenv
 
-    def env(name: str, default: str | None = None) -> str | None:
-        return file[name] if name in file else os.getenv(name, default)
+    db = db or SettingsDB(root / "data" / "elyder.db")
+    saved, saved_sources = db.values(), db.sources()
+    prefs = {name: saved.get(name, default) for name, default in DEFAULTS.items()}
+    sources = {name: saved_sources.get(name, "padrão") for name in DEFAULTS}
 
-    key = (env("GEMINI_API_KEY") or "").strip()
-    key_source = (".env" if file.get("GEMINI_API_KEY", "").strip() else "ambiente") if key else ""
-
-    # Preferências (ADR 0003): tela (settings.json) > .env > ambiente > padrão
-    saved = SettingsStore(root / "data" / "settings.json").values()
-    prefs: dict[str, str] = {}
-    sources: dict[str, str] = {}
-    for name, default in DEFAULTS.items():
-        var = ENV_NAMES[name]
-        if name in saved:
-            prefs[name], sources[name] = saved[name], "tela"
-        elif var and (file.get(var) or "").strip():
-            prefs[name], sources[name] = file[var].strip(), ".env"
-        elif var and var not in file and (os.getenv(var) or "").strip():
-            prefs[name], sources[name] = os.environ[var].strip(), "ambiente"
-        else:
-            prefs[name], sources[name] = default, "padrão"
-    if prefs["language"] not in ("pt-BR", "en"):
-        prefs["language"], sources["language"] = "pt-BR", "padrão"
+    key = ""
+    if vault is not None:
+        try:
+            key = vault.get()
+        except Exception as e:
+            log.warning("não deu para ler o Cofre do Windows: %s", type(e).__name__)
 
     return Settings(
         root=root,
@@ -90,11 +82,11 @@ def load_settings(root: Path = ROOT) -> Settings:
         language=prefs["language"],
         theme=prefs["theme"],
         sources=sources,
-        half_duplex=env("ELYDER_HALF_DUPLEX", "1") != "0",
+        mic_device=prefs["mic_device"],
+        speaker_device=prefs["speaker_device"],
+        half_duplex=prefs["half_duplex"] != "0",
         log_level=env("ELYDER_LOG", "INFO"),
         debug=env("ELYDER_DEBUG") == "1",
         ui_dev=env("ELYDER_UI_DEV") == "1",
         ui_dev_url=env("ELYDER_UI_DEV_URL") or "http://localhost:5173",
-        env_file=path.exists(),
-        key_source=key_source,
     )

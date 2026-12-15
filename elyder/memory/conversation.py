@@ -58,6 +58,12 @@ class ConversationStore:
             self._handle = handle or None
             self._save()
 
+    def clear(self) -> None:
+        """Começa do zero: apaga as mensagens e o handle de retomada (a memória não é tocada)."""
+        with self._lock:
+            self._turns, self._handle = [], None
+            self._save()
+
     # ---- arquivo ----
     def _load(self) -> None:
         if not self.path.exists():

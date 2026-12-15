@@ -18,6 +18,7 @@ export function installBridge(pinia) {
 
   window.hud = {
     setState: (s) => store.setVoice(s),
+    setMic: (on) => store.setMic(on),
     setLevel: (v) => store.setLevel(v),
     chat: (id, role, text, final = true, via = '') => store.upsert(id, role, text, final, via),
     setHistory: (turns) => store.setHistory(turns),
@@ -64,7 +65,13 @@ export const api = {
   apply: (patch) => (store.appMode ? py().apply(patch) : demo.apply(patch)),
   models: () => (store.appMode ? py().models() : demo.models()),
   voices: (language) => (store.appMode ? py().voices(language) : demo.voices(language)),
-  voiceSample: (voice, name, language) => (store.appMode ? py().voice_sample(voice, name, language) : demo.sample())
+  voiceSample: (voice, name, language) => (store.appMode ? py().voice_sample(voice, name, language) : demo.sample()),
+  setApiKey: (key) => (store.appMode ? py().set_api_key(key) : demo.setApiKey(key)),
+  removeApiKey: () => (store.appMode ? py().remove_api_key() : demo.removeApiKey()),
+  audioDevices: () => (store.appMode ? py().audio_devices() : demo.audioDevices()),
+  setAudio: (patch) => (store.appMode ? py().set_audio(patch) : demo.setAudio(patch)),
+  micLevel: () => (store.appMode ? py().mic_level() : Promise.resolve(Math.random() * 0.4)),
+  clearConversation: () => (store.appMode ? py().clear_conversation() : demo.clearConversation())
 }
 
 const wait = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms))
@@ -89,8 +96,13 @@ const DEMO_NATIVE = {
 }
 const DEMO_SETTINGS = {
   values: { language: 'pt-BR', theme: 'dark', assistant_name: 'Elyder', user_name: '', voice: 'kore', model: 'gemini-3.8-live' },
-  sources: { language: 'padrão', theme: 'padrão', assistant_name: '.env', user_name: 'padrão', voice: '.env', model: '.env' },
-  online: true
+  sources: { language: 'padrão', theme: 'padrão', assistant_name: 'importado', user_name: 'padrão', voice: 'importado', model: 'importado' },
+  online: true,
+  key: { saved: true, vault: true }
+}
+// ?nokey na URL abre a demonstração sem chave (tela "Conectar ao Gemini")
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('nokey')) {
+  Object.assign(DEMO_SETTINGS, { online: false, key: { saved: false, vault: false } })
 }
 
 /** Modo demonstração (navegador, sem Python): simula um turno para desenvolver a UI. */
@@ -99,17 +111,37 @@ const demo = {
   ok: () => wait(50, { ok: true }),
   getSettings: () => wait(50, structuredClone(DEMO_SETTINGS)),
   apply: (patch) => wait(1200, patch.model === 'quebrado' ? { ok: false, error: 'modelo recusado' } : { ok: true }),
+  // "ruim" faz o papel de uma chave recusada pela API
+  setApiKey: (key) => {
+    if (key.trim() === 'ruim') return wait(900, { ok: false, error: 'a API recusou esta chave (API key not valid)' })
+    Object.assign(DEMO_SETTINGS, { online: true, key: { saved: true, vault: true } })
+    return wait(900, { ok: true, warning: '' })
+  },
+  removeApiKey: () => {
+    Object.assign(DEMO_SETTINGS, { online: false, key: { saved: false, vault: false } })
+    return wait(300, { ok: true })
+  },
   models: () =>
     wait(300, {
       items: [
-        { id: 'gemini-3.8-live', name: 'Gemini 3.8 Live', recommended: true, preview: false },
-        { id: 'gemini-4-live', name: 'Gemini 4 Live', recommended: false, preview: false },
-        { id: 'gemini-3.8-live-extended-thinking', name: 'Gemini 3.8 Live Extended Thinking', recommended: false, preview: false },
-        { id: 'gemini-3.1-flash-live-preview', name: 'Gemini 3.1 Flash Live Preview', recommended: false, preview: true }
+        { id: 'gemini-3.8-live', name: 'Gemini 3.8 Live', recommended: true, preview: false, native_voices: false },
+        { id: 'gemini-4-live', name: 'Gemini 4 Live', recommended: false, preview: false, native_voices: true },
+        { id: 'gemini-3.1-flash-live-preview', name: 'Gemini 3.1 Flash Live Preview', recommended: false, preview: true, native_voices: false }
       ],
       stale: false
     }),
   voices: (language) => wait(300, { items: [...(DEMO_NATIVE[language] || []), ...DEMO_CLASSIC], stale: false }),
+  audioDevices: () =>
+    wait(200, {
+      inputs: ['Microfone (2- FIFINE Microphone', 'Microfone (2- USB Audio)'],
+      outputs: ['4 - SAMSUNG (3- AMD High Defini', 'Fones de ouvido (High Definitio'],
+      missing: { mic: false, speaker: false }
+    }),
+  setAudio: async () => ({ ok: true, ...(await demo.audioDevices()) }),
+  clearConversation() {
+    store.setHistory([])
+    return wait(500, { ok: true, warning: '' })
+  },
   // sem Python não há áudio: devolve um WAV curto e silencioso
   sample: () => wait(900, { url: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=' }),
   toggleMic() {

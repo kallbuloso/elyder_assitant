@@ -9,6 +9,7 @@ import signal
 import sys
 import threading
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import webview
@@ -16,7 +17,10 @@ import webview
 from ..config import Settings
 from ..core.assistant import Assistant
 from ..providers.gemini_catalog import GeminiCatalog
-from ..settings_store import SettingsStore, validate
+from ..providers.gemini_live import native_voice_error
+from ..api_key import check_key, clean_key, redact
+from ..core.audio import find_device, list_devices
+from ..settings_db import AUDIO_KEYS, SettingsDB, validate
 from .bridge import HudBridge
 
 log = logging.getLogger("elyder")
@@ -36,29 +40,70 @@ npm run build</pre><p style="color:#a7b6b8">Depois abra o Elyder de novo.</p></d
 
 
 INSTANT = {"theme"}   # vale na hora e é salvo direto; o resto passa por apply()
+NO_KEY = "sem a chave da API, não dá para buscar vozes e modelos"
+
+Factory = Callable[[str], tuple[Assistant, GeminiCatalog]]
+
+
+class Runtime:
+    """O assistente de voz e o catálogo, que só existem com uma chave. Sem chave a janela
+    abre na tela "Conectar ao Gemini" e o assistente começa quando a chave chega."""
+
+    def __init__(self, factory: Factory | None) -> None:
+        self._factory = factory
+        self.assistant: Assistant | None = None
+        self.catalog: GeminiCatalog | None = None
+        self._thread: threading.Thread | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.assistant is not None
+
+    def start(self, key: str) -> None:
+        if self.running or self._factory is None:
+            return
+        self.assistant, self.catalog = self._factory(key)
+        assistant = self.assistant
+        # thread própria e daemon: se a voz travar, não segura o processo
+        self._thread = threading.Thread(target=lambda: asyncio.run(assistant.run()), name="elyder-voice", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self.assistant and self._thread:
+            self.assistant.request_stop()
+            self._thread.join(timeout=3)
+            if self._thread.is_alive():
+                log.warning("voz não encerrou em 3s")
+        self.assistant = self.catalog = None
+        self._thread = None
 
 
 class Api:
     """Exposto ao JS como window.pywebview.api.* (atributos com _ não são expostos)."""
 
-    def __init__(self, assistant: Assistant | None, hud: HudBridge, on_ready: Any = None, *,
-                 settings: Settings | None = None, store: SettingsStore | None = None,
-                 catalog: GeminiCatalog | None = None) -> None:
-        self._assistant, self._hud, self._on_ready = assistant, hud, on_ready
+    def __init__(self, runtime: Runtime, hud: HudBridge, *, settings: Settings | None = None,
+                 db: SettingsDB | None = None, vault: Any = None, check: Callable[[str], str] = check_key) -> None:
+        self._runtime, self._hud = runtime, hud
         self._loaded = False
-        self._store, self._catalog = store, catalog
+        self._db, self._vault, self._check = db, vault, check
         self._prefs = settings.prefs() if settings else {}
         self._sources = dict(settings.sources) if settings else {}
+        self._key_in_vault = bool(settings and settings.gemini_api_key)
         self._window: Any = None
+
+    @property
+    def _assistant(self) -> Assistant | None:
+        return self._runtime.assistant
 
     def ready(self) -> None:
         reload, self._loaded = self._loaded, True
         log.info("interface %s ao Python", "recarregada e reconectada" if reload else "conectada")
         self._hud.mark_ready()
-        if reload and self._assistant:
-            self._assistant.resync_ui()
-        if self._on_ready:
-            self._on_ready()
+        if self._assistant:
+            if reload:
+                self._assistant.resync_ui()
+        else:
+            self._hud.set_history([])
 
     def toggle_mic(self) -> None:
         if self._assistant:
@@ -68,10 +113,11 @@ class Api:
         if self._assistant:
             self._assistant.request_send_text(str(text))
 
-    # ---- configurações (Slice 04) ----
+    # ---- configurações (Slices 04 e 05) ----
     def get_settings(self) -> dict[str, Any]:
         return {"values": dict(self._prefs), "sources": dict(self._sources),
-                "online": self._catalog is not None}
+                "online": self._runtime.catalog is not None,
+                "key": {"saved": self._runtime.running, "vault": self._key_in_vault}}
 
     def save_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Só o que vale na hora (tema). Nomes, idioma, voz e modelo vão por apply()."""
@@ -86,9 +132,15 @@ class Api:
     def apply(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Reconecta com a configuração nova; só salva se a sessão nova abrir."""
         try:
+            if set(patch or {}) & (INSTANT | set(AUDIO_KEYS)):
+                raise ValueError("tema e áudio não passam por apply()")
             clean = validate(patch)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
+        final = {**self._prefs, **clean}
+        err = native_voice_error(final.get("model", ""), final.get("voice"))
+        if err:
+            return {"ok": False, "error": err}
         if self._assistant:
             try:
                 err = self._assistant.request_apply(clean).result(timeout=70)
@@ -99,6 +151,94 @@ class Api:
         self._save(clean)
         if "assistant_name" in clean and self._window is not None:
             self._window.set_title(clean["assistant_name"])
+        return {"ok": True}
+
+    # ---- áudio (Slice 06): vale na hora, sem reconectar ----
+    def audio_devices(self) -> dict[str, Any]:
+        """Aparelhos para o menu e se algum salvo sumiu (aí o app usa o padrão)."""
+        if self._assistant:
+            missing = self._assistant.audio()["missing"]
+        else:
+            missing = {"mic": bool(self._prefs.get("mic_device")) and find_device(self._prefs["mic_device"], "input") is None,
+                       "speaker": bool(self._prefs.get("speaker_device"))
+                       and find_device(self._prefs["speaker_device"], "output") is None}
+        return {"inputs": list_devices("input"), "outputs": list_devices("output"), "missing": missing}
+
+    def set_audio(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Troca microfone, alto-falante ou meio-duplex; só salva se o aparelho abrir."""
+        try:
+            if not patch or set(patch) - set(AUDIO_KEYS):
+                raise ValueError("só microfone, alto-falante e meio-duplex")
+            clean = validate(patch)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        if self._assistant:
+            try:
+                err = self._assistant.request_audio(clean).result(timeout=10)
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+            if err:
+                return {"ok": False, "error": err}
+        self._save(clean)
+        return {"ok": True, **self.audio_devices()}
+
+    def mic_level(self) -> float:
+        """Nível do microfone (0..1) para a barra do menu; o fluxo fica sempre aberto."""
+        return round(self._assistant.mic.level, 3) if self._assistant else 0.0
+
+    # ---- limpar conversa (Slice 06) ----
+    def clear_conversation(self) -> dict[str, Any]:
+        if not self._assistant:
+            return {"ok": False, "error": "o assistente não está rodando"}
+        try:
+            err = self._assistant.request_clear().result(timeout=40)
+        except Exception as e:
+            err = f"{type(e).__name__}: {e}"
+        # a conversa já foi apagada; um erro aqui é só da sessão nova, que tenta de novo sozinha
+        return {"ok": True, "warning": err}
+
+    # ---- chave da API (Slice 05): entra, nunca sai ----
+    def set_api_key(self, key: Any) -> dict[str, Any]:
+        """Testa a chave, conecta com ela e guarda no Cofre. Nunca devolve a chave."""
+        try:
+            key = clean_key(key)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        err = self._check(key)
+        if err:
+            return {"ok": False, "error": redact(err, key)}
+        if self._assistant:
+            try:
+                err = self._assistant.request_new_key(key).result(timeout=70)
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+            if err:
+                return {"ok": False, "error": redact(err, key)}
+            if self._runtime.catalog:
+                self._runtime.catalog.set_api_key(key)
+        else:
+            self._runtime.start(key)
+        warning = ""
+        try:
+            self._vault.set(key)
+            self._key_in_vault = True
+            log.info("chave da API guardada no Cofre do Windows")
+        except Exception as e:   # sem Cofre: vale só até fechar o app; nunca em texto no disco
+            self._key_in_vault = False
+            log.warning("Cofre do Windows indisponível (%s); a chave vale só nesta sessão", type(e).__name__)
+            warning = "não deu para guardar no Cofre do Windows; a chave vale só até fechar o app"
+        return {"ok": True, "warning": warning}
+
+    def remove_api_key(self) -> dict[str, Any]:
+        """Apaga do Cofre e desliga o assistente; a tela volta para "Conectar ao Gemini"."""
+        try:
+            self._vault.delete()
+        except Exception as e:
+            return {"ok": False, "error": f"não deu para apagar do Cofre: {type(e).__name__}"}
+        self._key_in_vault = False
+        self._runtime.stop()
+        self._hud.set_history([])
+        log.info("chave da API removida do Cofre")
         return {"ok": True}
 
     def models(self) -> dict[str, Any]:
@@ -117,32 +257,32 @@ class Api:
         return self._catalog_call(make)
 
     def _catalog_call(self, fn: Any) -> dict[str, Any]:
-        if self._catalog is None:
-            return {"error": "sem a chave da API, não dá para buscar vozes e modelos"}
+        catalog = self._runtime.catalog
+        if catalog is None:
+            return {"error": NO_KEY}
         try:
-            return fn(self._catalog)
+            return fn(catalog)
         except Exception as e:
             log.warning("catálogo: %s: %s", type(e).__name__, e)
             return {"error": f"{type(e).__name__}: {e}"}
 
     def _save(self, clean: dict[str, str]) -> None:
-        if self._store:
-            self._store.save(clean)
+        if self._db:
+            self._db.save(clean)
         self._prefs.update(clean)
         self._sources.update({k: "tela" for k in clean})
 
 
-def run(settings: Settings, assistant: Assistant | None, hud: HudBridge, *, error: str = "",
-        store: SettingsStore | None = None, catalog: GeminiCatalog | None = None) -> None:
-    """Abre a janela e bloqueia até ela fechar. Com `error`, abre só para explicar o problema."""
+def run(settings: Settings, factory: Factory, hud: HudBridge, *, db: SettingsDB, vault: Any) -> None:
+    """Abre a janela e bloqueia até ela fechar. Com chave, o assistente começa junto;
+    sem chave, começa quando a pessoa colar uma na tela."""
     _set_app_id()
-    if error:   # sem voz: só a tela, com o aviso do que fazer
-        on_ready = lambda: (hud.set_history([]), hud.connection("error", error))  # noqa: E731
-    else:
-        on_ready = None
+    runtime = Runtime(factory)
+    if settings.gemini_api_key:
+        runtime.start(settings.gemini_api_key)
 
     url, html = _ui_source(settings)
-    api = Api(assistant, hud, on_ready, settings=settings, store=store, catalog=catalog)
+    api = Api(runtime, hud, settings=settings, db=db, vault=vault)
     window = webview.create_window(
         settings.assistant_name, url=url, html=html, js_api=api,
         width=1180, height=860, min_size=(900, 620), background_color="#0b1214",
@@ -151,18 +291,10 @@ def run(settings: Settings, assistant: Assistant | None, hud: HudBridge, *, erro
     api._window = window
     _close_on_ctrl_c(window)
 
-    backend = None
-    if assistant:   # thread própria e daemon: se a voz travar, não segura o processo
-        backend = threading.Thread(target=lambda: asyncio.run(assistant.run()), name="elyder-voice", daemon=True)
-        backend.start()
     # http_server: módulos ES do build do Vite não carregam por file://
     webview.start(debug=settings.debug, http_server=True, icon=str(ICON) if ICON.exists() else None)
 
-    if assistant and backend:
-        assistant.request_stop()
-        backend.join(timeout=3)
-        if backend.is_alive():
-            log.warning("voz não encerrou em 3s; forçando saída")
+    runtime.stop()
     logging.shutdown()
     os._exit(0)
 

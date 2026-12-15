@@ -46,8 +46,12 @@ const tags = (v) =>
     .filter(Boolean)
     .join(' · ')
 
-// a descrição da API vem em inglês: em português fica no tooltip, em inglês aparece na linha
-const inlineDescription = computed(() => settings.draft.language === 'en')
+// a descrição vem da API só em inglês; aparece na linha nos dois idiomas
+const inlineDescription = true
+const nativeModelName = computed(() => settings.nativeModel?.name || 'Gemini 4 Live')
+const useNativeModel = () => {
+  if (settings.nativeModel) settings.draft.model = settings.nativeModel.id
+}
 
 let audio = null
 const stop = () => {
@@ -76,7 +80,7 @@ const showNative = () => {
   settings.filter = { q: '', gender: '', pitch: '' }
   list.value?.scrollTo({ top: 0 })
   const first = entry.value.items.find((v) => !v.classic)
-  if (first) choose(first.id)
+  if (first && settings.nativeOk) choose(first.id)
 }
 </script>
 
@@ -96,6 +100,25 @@ const showNative = () => {
           @click="showNative"
         >
           {{ t('settings.voice.showNative') }}
+        </button>
+      </span>
+    </div>
+
+    <div
+      v-if="settings.voiceUnsupported"
+      class="warn"
+      role="status"
+    >
+      <AppIcon icon="ri:alert-line" />
+      <span>
+        {{ t('settings.voice.unsupported', { model: nativeModelName }) }}
+        <button
+          v-if="settings.nativeModel"
+          type="button"
+          class="link"
+          @click="useNativeModel"
+        >
+          {{ t('settings.voice.useModel', { model: nativeModelName }) }}
         </button>
       </span>
     </div>
@@ -167,11 +190,26 @@ const showNative = () => {
 
       <template v-if="native.length">
         <div class="group">{{ t('settings.voice.native', { lang: langName }) }}</div>
+        <p
+          v-if="!settings.nativeOk"
+          class="note needs"
+        >
+          {{ t('settings.voice.nativeNeeds', { model: nativeModelName }) }}
+          <button
+            v-if="settings.nativeModel"
+            type="button"
+            class="link"
+            @click="useNativeModel"
+          >
+            {{ t('settings.voice.useModel', { model: nativeModelName }) }}
+          </button>
+        </p>
         <VoiceRow
           v-for="v in native"
           :key="v.id"
           :voice="v"
           :tags="tags(v)"
+          :disabled="!settings.nativeOk"
           :inline-description="inlineDescription"
           @choose="choose"
           @play="play"
@@ -280,6 +318,9 @@ const showNative = () => {
 }
 .note.error {
   color: var(--ely-red);
+}
+.note.needs {
+  padding: 0 2px 4px;
 }
 .hint {
   font-size: 12px;

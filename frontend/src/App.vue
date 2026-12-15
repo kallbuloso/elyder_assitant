@@ -1,12 +1,19 @@
 <script setup>
 useAppTheme()
+const settings = useSettingsStore()
 </script>
 
 <template>
   <div class="shell">
     <AppHeader />
-    <MessageList />
-    <Composer />
+    <template v-if="settings.loaded && !settings.key.saved">
+      <KeySetup />
+      <span />
+    </template>
+    <template v-else>
+      <MessageList />
+      <Composer />
+    </template>
     <SettingsDrawer />
   </div>
 </template>

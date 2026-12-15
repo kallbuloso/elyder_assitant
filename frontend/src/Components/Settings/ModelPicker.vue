@@ -2,7 +2,7 @@
 const settings = useSettingsStore()
 const { t } = useI18n()
 
-// o modelo em uso aparece mesmo se a lista não trouxer (ex.: veio do .env)
+// o modelo em uso aparece mesmo se a lista não trouxer (ex.: saiu da conta)
 const items = computed(() => {
   const list = settings.models.items
   const cur = settings.applied.model
@@ -63,6 +63,11 @@ const items = computed(() => {
             v-if="m.recommended"
             class="tag rec"
             >{{ t('settings.model.recommended') }}</span
+          >
+          <span
+            v-if="m.native_voices"
+            class="tag"
+            >{{ t('settings.model.nativeVoices') }}</span
           >
           <span
             v-if="m.preview"

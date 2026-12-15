@@ -83,15 +83,41 @@ class GeminiLiveSession:
                 raise ConnectionError("sessão Gemini Live encerrada")
 
 
+# Vozes nativas (pt-br-advisor-1…) só valem nestes modelos. Os outros recusam a voz ou, pior,
+# falam com a voz padrão sem avisar. A API não diz quais aceitam: medido em 2026-12-15 pela
+# altura da voz gerada (gemini-3.8-live ignora; gemini-4-live respeita).
+NATIVE_VOICE_MODELS = frozenset({"gemini-4-live"})
+
+
+def is_native_voice(voice: str | None) -> bool:
+    """As 30 clássicas (kore, puck…) não têm idioma no id; as nativas têm (pt-br-advisor-1)."""
+    return bool(voice) and "-" in str(voice)
+
+
+def native_voice_error(model: str, voice: str | None) -> str:
+    """'' se a combinação funciona; senão, a mensagem para a tela."""
+    if is_native_voice(voice) and model not in NATIVE_VOICE_MODELS:
+        return (f"a voz {voice} só funciona no modelo {', '.join(sorted(NATIVE_VOICE_MODELS))}; "
+                f"o {model} falaria com a voz padrão")
+    return ""
+
+
 class GeminiLiveProvider:
     input_rate = 16_000
     output_rate = 24_000
 
     def __init__(self, *, api_key: str, model: str, voice: str | None = None, language: str = "") -> None:
+        self._api_key = api_key
         self._client = genai.Client(api_key=api_key)
         self._model = model
         self._voice = voice
         self._language = language
+
+    def set_api_key(self, api_key: str) -> str:
+        """Troca a chave (vale na próxima conexão) e devolve a anterior, para poder voltar."""
+        old, self._api_key = self._api_key, api_key
+        self._client = genai.Client(api_key=api_key)
+        return old
 
     def configure(self, *, model: str, voice: str | None, language: str) -> None:
         """Vale a partir da próxima conexão (o Assistant reconecta ao aplicar)."""
@@ -117,6 +143,8 @@ class GeminiLiveProvider:
         }
         log.info("conectando em %s, voz %s (%s)", self._model, self._voice or "padrão",
                  "retomando" if resume_handle else "sessão nova")
+        if native_voice_error(self._model, self._voice):
+            log.warning(native_voice_error(self._model, self._voice))
         if self._voice:
             config["speech_config"] = {"voice_config": {"prebuilt_voice_config": {"voice_name": self._voice}}}
         if tools:

@@ -46,6 +46,17 @@ describe('dias', () => {
     expect(dayLabel('2026-12-01', now)).toMatch(/01/)
     expect(dayLabel('2025-12-01', now)).toMatch(/2025/)
   })
+  it('ícone do microfone segue o backend, não o estado de voz', () => {
+    const c = useChatStore()
+    c.setMic(true)
+    c.setVoice('listening')
+    c.setVoice('idle')
+    expect(c.micOn).toBe(true) // ouvir e parar de falar não desliga o mic
+    c.setMic(false)
+    c.setVoice('speaking')
+    expect(c.micOn).toBe(false)
+  })
+
   it('dayKey usa o dia local', () => {
     expect(dayKey('2026-12-14T23:30:00')).toBe('2026-12-14')
     expect(dayKey('não é data')).toBe('')

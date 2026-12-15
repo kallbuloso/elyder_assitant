@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import logging
 from typing import Any
 
@@ -42,7 +43,7 @@ class Assistant:
                  conversation: ConversationStore, *, actions: ActionRegistry | None = None,
                  assistant_name: str = "Elyder", user_name: str = "", language: str = "pt-BR",
                  model: str = "", voice: str = "",
-                 half_duplex: bool = True, mic_device: Any = None, speaker_device: Any = None) -> None:
+                 half_duplex: bool = True, mic_device: str = "", speaker_device: str = "") -> None:
         self.provider, self.memory, self.hud = provider, memory, hud
         self.conversation = conversation
         self.actions = actions if actions is not None else ActionRegistry.discover()
@@ -91,16 +92,94 @@ class Assistant:
             return fut
         return asyncio.run_coroutine_threadsafe(self._apply(prefs), self._loop)
 
+    def request_new_key(self, key: str) -> concurrent.futures.Future[str]:
+        """Da thread da GUI: reconecta com a chave nova (já testada). Se não abrir, volta à
+        anterior. O futuro devolve "" ou a mensagem de erro."""
+        if self._loop is None:
+            fut: concurrent.futures.Future[str] = concurrent.futures.Future()
+            fut.set_result("o assistente ainda está iniciando")
+            return fut
+        return asyncio.run_coroutine_threadsafe(self._new_key(key), self._loop)
+
+    async def _new_key(self, key: str) -> str:
+        await self._wait_turn()
+        log.info("reconectando com a chave nova")
+        old = self.provider.set_api_key(key)
+        err = await self._reconnect()
+        if err:
+            log.warning("a chave nova não conectou; voltando à anterior")
+            self.provider.set_api_key(old)
+            await self._reconnect()
+        return err
+
+    # ---- áudio (Slice 06): vale na hora, sem reconectar ----
+    def audio(self) -> dict[str, Any]:
+        return {"mic_device": self.mic.device, "speaker_device": self.speaker.device,
+                "half_duplex": self.half_duplex,
+                "missing": {"mic": self.mic.missing, "speaker": self.speaker.missing}}
+
+    def request_audio(self, prefs: dict[str, str]) -> concurrent.futures.Future[str]:
+        """Da thread da GUI: troca aparelhos e meio-duplex. O futuro devolve "" ou o erro
+        (nesse caso o aparelho anterior volta)."""
+        if self._loop is None:
+            fut: concurrent.futures.Future[str] = concurrent.futures.Future()
+            fut.set_result("o assistente ainda está iniciando")
+            return fut
+        return asyncio.run_coroutine_threadsafe(self._audio(prefs), self._loop)
+
+    async def _audio(self, prefs: dict[str, str]) -> str:
+        if "half_duplex" in prefs:
+            self.half_duplex = prefs["half_duplex"] != "0"
+            log.info("meio-duplex %s", "ligado" if self.half_duplex else "desligado")
+        for key, dev, label in (("mic_device", self.mic, "microfone"), ("speaker_device", self.speaker, "alto-falante")):
+            if key not in prefs or prefs[key] == dev.device:
+                continue
+            old = dev.device
+            try:
+                await asyncio.to_thread(dev.switch, prefs[key])
+                log.info("%s: %s", label, dev.name)
+            except Exception as e:
+                log.warning("não deu para abrir o %s %r: %s", label, prefs[key], e)
+                with contextlib.suppress(Exception):
+                    await asyncio.to_thread(dev.switch, old)
+                return f"não deu para abrir o {label} {prefs[key]!r}: {e}"
+        return ""
+
+    # ---- limpar conversa (Slice 06) ----
+    def request_clear(self) -> concurrent.futures.Future[str]:
+        """Da thread da GUI: apaga a conversa e abre uma sessão nova, sem histórico."""
+        if self._loop is None:
+            fut: concurrent.futures.Future[str] = concurrent.futures.Future()
+            fut.set_result("o assistente ainda está iniciando")
+            return fut
+        return asyncio.run_coroutine_threadsafe(self._clear(), self._loop)
+
+    async def _clear(self) -> str:
+        self.speaker.clear()
+        while not self._texts.empty():
+            self._texts.get_nowait()
+        self._user = self._asst = ""
+        self._user_saved = self._asst_saved = True   # nada do turno em andamento é salvo
+        self._new_turn = True
+        self.conversation.clear()
+        self.hud.set_history([])
+        self._set_state("listening" if self._mic_on else "idle")
+        log.info("conversa apagada; abrindo sessão nova")
+        return await self._reconnect()
+
+    async def _wait_turn(self) -> None:
+        """Não corta a resposta no meio: espera o turno acabar (no máximo 30 s)."""
+        for _ in range(300):
+            if self._state not in ("speaking", "thinking") and not self.speaker.playing:
+                break
+            await asyncio.sleep(0.1)
+
     async def _apply(self, prefs: dict[str, str]) -> str:
         old = self.identity()
         new = {**old, **{k: v for k, v in prefs.items() if k in old}}
         if new == old:
             return ""
-        # não corta a resposta no meio: espera o turno acabar (no máximo 30 s)
-        for _ in range(300):
-            if self._state not in ("speaking", "thinking") and not self.speaker.playing:
-                break
-            await asyncio.sleep(0.1)
+        await self._wait_turn()
         log.info("aplicando configurações: %s", {k: v for k, v in new.items() if old[k] != v})
         self._set_identity(new)
         err = await self._reconnect()
@@ -148,6 +227,7 @@ class Assistant:
         self._mic_on = not self._mic_on
         self._sent = 0
         log.info("microfone %s", "LIGADO" if self._mic_on else "desligado")
+        self.hud.mic(self._mic_on)
         if not self._mic_on:
             self._push_audio(END_OF_AUDIO)   # depois dos blocos já na fila, fecha o turno falado
         if not self._mic_on and self._state == "listening":
@@ -189,6 +269,7 @@ class Assistant:
         self._restart = asyncio.Event()
         self.hud.set_history(self.conversation.turns())
         self.hud.state("idle")
+        self.hud.mic(False)
         self.speaker.start()
         self.mic.start(self._on_mic_chunk)
         log.info("microfone: %s", self.mic.name)
@@ -222,8 +303,8 @@ class Assistant:
                         continue
                     self._resolve_connect(f"{type(err).__name__}: {err}")
                     if "api key" in str(err).lower():
-                        self.hud.connection("error", "A chave GEMINI_API_KEY foi recusada. "
-                                                     "Confira o arquivo .env e reinicie o Elyder.")
+                        self.hud.connection("error", "A chave da API foi recusada. "
+                                                     "Troque-a na aba Chave das configurações.")
                     else:
                         self.hud.connection("reconnecting")
                     log.warning("sessão caiu após %.0fs: %s: %s", self._loop.time() - opened,

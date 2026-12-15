@@ -6,15 +6,9 @@ const settings = useSettingsStore()
 const { t } = useI18n()
 const { notify } = useToast()
 
-const TABS = ['identity', 'voice', 'model']
-const TAB_KEYS = { identity: ['assistant_name', 'user_name'], voice: ['voice'], model: ['model'] }
+const TABS = ['identity', 'voice', 'model', 'key']
+const TAB_KEYS = { identity: ['assistant_name', 'user_name'], voice: ['voice'], model: ['model'], key: [] }
 
-// etiqueta "definido no .env" só enquanto o valor não foi mexido nem salvo pela tela
-const SOURCE_KEYS = { '.env': 'env', ambiente: 'environment' }
-const source = (key) => {
-  const s = SOURCE_KEYS[settings.sources[key]]
-  return s && settings.draft[key] === settings.applied[key] ? t(`settings.source.${s}`) : ''
-}
 const isPending = (key) => settings.pending.includes(key)
 const tabPending = (tab) => TAB_KEYS[tab].some(isPending)
 
@@ -104,11 +98,6 @@ const apply = async () => {
           <label class="field">
             <span class="label">
               {{ t('settings.identity.assistant') }}
-              <span
-                v-if="source('assistant_name')"
-                class="src"
-                >{{ source('assistant_name') }}</span
-              >
               <i
                 v-if="isPending('assistant_name')"
                 class="dot"
@@ -128,11 +117,6 @@ const apply = async () => {
           <label class="field">
             <span class="label">
               {{ t('settings.identity.user') }}
-              <span
-                v-if="source('user_name')"
-                class="src"
-                >{{ source('user_name') }}</span
-              >
               <i
                 v-if="isPending('user_name')"
                 class="dot"
@@ -144,16 +128,12 @@ const apply = async () => {
               :placeholder="t('settings.identity.userPlaceholder')"
             />
           </label>
+          <ClearConversation />
         </template>
 
         <template v-else-if="settings.tab === 'voice'">
           <p class="sub">
             {{ t('settings.voice.sub', { lang: LANGUAGE_NAMES[settings.applied.language] }) }}
-            <span
-              v-if="source('voice')"
-              class="src"
-              >{{ source('voice') }}</span
-            >
           </p>
           <VoicePicker v-if="settings.online" />
           <p
@@ -164,14 +144,11 @@ const apply = async () => {
           </p>
         </template>
 
+        <KeyPanel v-else-if="settings.tab === 'key'" />
+
         <template v-else>
           <p class="sub">
             {{ t('settings.model.sub') }}
-            <span
-              v-if="source('model')"
-              class="src"
-              >{{ source('model') }}</span
-            >
           </p>
           <ModelPicker v-if="settings.online" />
           <p
@@ -317,14 +294,6 @@ const apply = async () => {
   font-size: 13px;
   color: var(--ely-ink-2);
   margin-bottom: 6px;
-}
-.src {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--ely-ink-3);
-  border: 1px dashed var(--ely-line-2);
-  border-radius: 6px;
-  padding: 0 6px;
 }
 .dot {
   width: 7px;

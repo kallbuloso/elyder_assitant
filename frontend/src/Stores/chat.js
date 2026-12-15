@@ -84,7 +84,11 @@ export const useChatStore = defineStore('chat', {
 
     setVoice(state) {
       if (['idle', 'listening', 'thinking', 'speaking'].includes(state)) this.voice = state
-      if (state === 'listening') this.micOn = true
+    },
+
+    /** O backend avisa quando o microfone liga ou desliga; o estado de voz não diz isso. */
+    setMic(on) {
+      this.micOn = !!on
     },
 
     setConnection(state, detail = '') {

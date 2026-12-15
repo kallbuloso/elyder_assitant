@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 import sys
 
-from elyder.config import load_settings
+from elyder.api_key import KeyVault
+from elyder.config import ROOT, load_settings
 from elyder.core.assistant import Assistant
 from elyder.gui import window
 from elyder.gui.bridge import HudBridge
@@ -13,7 +14,7 @@ from elyder.memory.conversation import ConversationStore
 from elyder.memory.fake import FakeMemory
 from elyder.providers.gemini_catalog import GeminiCatalog
 from elyder.providers.gemini_live import GeminiLiveProvider
-from elyder.settings_store import SettingsStore
+from elyder.settings_db import SettingsDB
 
 
 def mic_test(seconds: int = 6) -> None:
@@ -41,32 +42,27 @@ def mic_test(seconds: int = 6) -> None:
 def main() -> None:
     if "--mic" in sys.argv:
         return mic_test()
-    settings = load_settings()
-    logging.basicConfig(level=settings.log_level, format="%(asctime)s %(name)s %(message)s")
+    logging.basicConfig(level=load_settings(vault=None).log_level, format="%(asctime)s %(name)s %(message)s")
     log = logging.getLogger("elyder")
-    if not settings.env_file:
-        log.warning("sem .env na pasta do projeto; usando só variáveis de ambiente")
-    if settings.key_source == "ambiente":
-        log.warning("GEMINI_API_KEY veio de uma variável de ambiente (terminal ou Windows), não do .env")
-    hud = HudBridge()
-    store = SettingsStore(settings.settings_file)
+    db, vault = SettingsDB(ROOT / "data" / "elyder.db"), KeyVault()
+    settings = load_settings(db=db, vault=vault)
     if not settings.gemini_api_key:
-        log.error("GEMINI_API_KEY ausente no .env")
-        return window.run(settings, None, hud, error=(
-            "Falta a chave GEMINI_API_KEY. Copie o arquivo .env.example para .env, "
-            "preencha a chave (aistudio.google.com/apikey) e abra o Elyder de novo."), store=store)
+        log.info("sem chave no Cofre do Windows: a janela pede a chave")
 
-    provider = GeminiLiveProvider(api_key=settings.gemini_api_key, model=settings.model, voice=settings.voice,
-                                  language=settings.language)
-    assistant = Assistant(
-        provider, FakeMemory(settings.data_dir / "memories.json"), hud,
-        ConversationStore(settings.data_dir / "conversation.json"),
-        assistant_name=settings.assistant_name, user_name=settings.user_name,
-        language=settings.language, model=settings.model, voice=settings.voice or "",
-        half_duplex=settings.half_duplex,
-    )
-    window.run(settings, assistant, hud, store=store,
-               catalog=GeminiCatalog(settings.gemini_api_key, settings.data_dir))
+    def factory(key: str) -> tuple[Assistant, GeminiCatalog]:
+        cur = load_settings(db=db, vault=None)   # o que estiver salvo agora, não na abertura
+        provider = GeminiLiveProvider(api_key=key, model=cur.model, voice=cur.voice, language=cur.language)
+        assistant = Assistant(
+            provider, FakeMemory(cur.data_dir / "memories.json"), hud,
+            ConversationStore(cur.data_dir / "conversation.json"),
+            assistant_name=cur.assistant_name, user_name=cur.user_name,
+            language=cur.language, model=cur.model, voice=cur.voice or "",
+            half_duplex=cur.half_duplex, mic_device=cur.mic_device, speaker_device=cur.speaker_device,
+        )
+        return assistant, GeminiCatalog(key, cur.data_dir)
+
+    hud = HudBridge()
+    window.run(settings, factory, hud, db=db, vault=vault)
 
 
 if __name__ == "__main__":

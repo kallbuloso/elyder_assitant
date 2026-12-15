@@ -10,7 +10,7 @@ const settings = useSettingsStore()
     />
     <span class="name">{{ settings.displayName }}</span>
     <span class="spacer" />
-    <ConnectionChip />
+    <ConnectionChip v-if="settings.key.saved" />
     <QuickMenu />
   </header>
 </template>
