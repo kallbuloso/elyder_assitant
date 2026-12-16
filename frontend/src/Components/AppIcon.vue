@@ -11,11 +11,13 @@ import IconAlertTri from '~icons/ri/alert-line'
 import IconClose from '~icons/ri/close-line'
 import IconContrast from '~icons/ri/contrast-2-line'
 import IconDelete from '~icons/ri/delete-bin-line'
+import IconGlobal from '~icons/ri/global-line'
 import IconLoader from '~icons/ri/loader-4-line'
 import IconMoon from '~icons/ri/moon-line'
 import IconPlay from '~icons/ri/play-fill'
 import IconSettings from '~icons/ri/settings-3-line'
 import IconShield from '~icons/ri/shield-check-line'
+import IconSparkling from '~icons/ri/sparkling-line'
 import IconStop from '~icons/ri/stop-fill'
 import IconSun from '~icons/ri/sun-line'
 
@@ -32,10 +34,12 @@ const icons = {
   'ri:close-line': IconClose,
   'ri:contrast-2-line': IconContrast,
   'ri:delete-bin-line': IconDelete,
+  'ri:global-line': IconGlobal,
   'ri:loader-4-line': IconLoader,
   'ri:moon-line': IconMoon,
   'ri:play-fill': IconPlay,
   'ri:settings-3-line': IconSettings,
+  'ri:sparkling-line': IconSparkling,
   'ri:stop-fill': IconStop,
   'ri:sun-line': IconSun
 }

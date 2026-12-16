@@ -39,17 +39,13 @@ export default {
     text: 'Fale ou escreva para começar. A conversa fica salva entre uma abertura e outra.'
   },
   settings: {
-    quick: {
-      menu: 'Tema, idioma e configurações',
-      theme: 'Tema',
-      language: 'Idioma',
+    global: {
+      themeSub: 'O tema muda ao aplicar.',
+      languageSub: 'Tela e conversa. Ao aplicar, o assistente reconecta e mantém a conversa.',
+      audioSub: 'Microfone e alto-falante do app inteiro.',
       switching: 'Trocando o idioma e reconectando…',
-      assistant: 'Configurações do assistente…',
-      changed: 'A tela e a conversa agora estão em português.',
       voiceMismatch: 'A voz atual é de outro idioma e pode soar com sotaque.',
       chooseVoice: 'Escolher voz',
-      failed: 'Não deu para trocar o idioma: {error}',
-      audio: 'Áudio',
       mic: 'Microfone',
       speaker: 'Alto-falante',
       defaultDevice: 'Padrão do sistema',
@@ -57,9 +53,9 @@ export default {
       missingMic: 'O microfone salvo não está conectado; usando o padrão do sistema.',
       missingSpeaker: 'O alto-falante salvo não está conectado; usando o padrão do sistema.',
       level: 'Nível do microfone',
+      levelNote: 'O nível é do microfone em uso; aplique para testar o novo.',
       halfDuplex: 'Silenciar o microfone enquanto o assistente fala',
-      halfDuplexHint: 'Evita que ele ouça a própria voz nos alto-falantes. Com fone, desligue para poder interromper falando.',
-      audioFailed: 'Não deu para trocar o áudio: {error}'
+      halfDuplexHint: 'Evita que ele ouça a própria voz nos alto-falantes. Com fone, desligue para poder interromper falando.'
     },
     conversation: {
       title: 'Conversa',
@@ -71,10 +67,19 @@ export default {
       cancel: 'Cancelar',
       cleared: 'Conversa limpa. O assistente começou do zero.'
     },
-    tabs: { identity: 'Identidade', voice: 'Voz', model: 'Modelo', key: 'Chave' },
-    title: 'Configurações do assistente',
+    tabs: { theme: 'Tema', language: 'Idioma', audio: 'Áudio', identity: 'Identidade', voice: 'Voz', model: 'Modelo', conversation: 'Conversa', key: 'Chave' },
+    pages: { global: 'Global', assistant: 'Assistente' },
+    pageSub: { global: 'Vale para o app inteiro.', assistant: 'Só do assistente.' },
+    title: 'Configurações',
     open: 'Abrir configurações',
     close: 'Fechar',
+    guard: {
+      title: 'Aplicar as mudanças em {page}?',
+      text: 'Falta aplicar: {list}.',
+      stay: 'Continuar editando',
+      discard: 'Descartar',
+      apply: 'Aplicar'
+    },
     key: {
       title: 'Chave da API do Gemini',
       saved: 'Chave salva no Cofre de Credenciais do Windows.',
@@ -100,8 +105,7 @@ export default {
       label: 'Chave da API',
       ok: 'Pronto! Pode falar ou escrever.'
     },
-    look: { title: 'Aparência', sub: 'Muda na hora.', dark: 'Escuro', light: 'Claro', system: 'Sistema', hint: 'Sistema acompanha o tema do Windows.' },
-    lang: { title: 'Idioma', sub: 'A tela muda na hora; a conversa muda ao aplicar.' },
+    look: { dark: 'Escuro', light: 'Claro', system: 'Sistema', hint: 'Sistema acompanha o tema do Windows.' },
     identity: {
       title: 'Identidade',
       sub: 'Como o assistente se chama e como trata você.',
@@ -160,13 +164,16 @@ export default {
     offline: 'Sem a chave da API não dá para listar vozes e modelos.',
     retry: 'Tentar de novo',
     footer: {
-      idle: 'Nenhuma mudança para aplicar.',
-      pending: '{n} mudança para aplicar. O assistente reconecta e mantém a conversa. | {n} mudanças para aplicar. O assistente reconecta e mantém a conversa.',
+      idle: 'Nenhuma mudança em {page}.',
+      pending: '{n} mudança em {page}: {list}. | {n} mudanças em {page}: {list}.',
+      reconnects: 'O assistente reconecta e mantém a conversa.',
       undo: 'Desfazer',
       apply: 'Aplicar',
       applying: 'Aplicando…'
     },
     applied: 'O assistente já está com a configuração nova.',
+    appliedGlobal: 'As configurações gerais já estão valendo.',
+    failedGlobal: '{step} não foi aplicado: {error}. O que veio antes já está valendo.',
     appliedTitle: 'Aplicado',
     failed: 'A configuração nova não conectou e a anterior foi mantida: {error}',
     failedTitle: 'Não deu para aplicar'

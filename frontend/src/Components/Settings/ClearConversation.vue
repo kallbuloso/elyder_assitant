@@ -1,5 +1,5 @@
 <script setup>
-// Fim da aba Identidade: apagar a conversa e começar do zero (vale na hora, sem "Aplicar").
+// Aba Conversa do Assistente: apagar a conversa e começar do zero (vale na hora, sem "Aplicar").
 const settings = useSettingsStore()
 const { t } = useI18n()
 const { notify } = useToast()
@@ -19,7 +19,7 @@ const clear = async () => {
   try {
     const r = await settings.clearConversation()
     if (r.error) return notify({ type: 'error', title: t('settings.failedTitle'), text: r.error, duration: 8000 })
-    settings.open = false // mostra a conversa vazia
+    settings.closeSettings() // mostra a conversa vazia
     notify({ type: 'success', title: t('settings.conversation.clear'), text: t('settings.conversation.cleared') })
   } finally {
     clearing.value = false
@@ -49,9 +49,7 @@ const clear = async () => {
 
 <style scoped>
 .conversation {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid var(--ely-line);
+  max-width: 460px;
 }
 h3 {
   font-size: 13.5px;

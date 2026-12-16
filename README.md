@@ -33,25 +33,31 @@ trocar ou remover a chave depois, na aba **Chave** do painel.
 
 ### Configurações
 
-A engrenagem no cabeçalho abre um menu com o que vale na hora:
-- **Tema:** escuro, claro ou o do Windows.
-- **Idioma:** português ou inglês, na tela e na conversa. O assistente reconecta
-  (2 a 3 s) mantendo a conversa.
-- **Áudio:** microfone (com barra de nível), alto-falante e "Silenciar o microfone
-  enquanto o assistente fala". A troca vale na hora, sem reconectar. O aparelho é
-  guardado pelo nome; se ele não estiver conectado, o app usa o padrão do sistema e avisa.
-- **Configurações do assistente…**, que abre o painel com quatro abas:
-  - **Identidade:** o nome do assistente e o seu. No fim, **Limpar conversa**: pede
-    confirmação, apaga as mensagens e começa uma sessão do zero (as memórias ficam);
+A engrenagem no cabeçalho abre a janela de **Configurações**, organizada por dono:
+
+- **Global** (o app inteiro):
+  - **Tema:** escuro, claro ou o do Windows.
+  - **Idioma:** português ou inglês, na tela e na conversa. O assistente reconecta
+    (2 a 3 s) mantendo a conversa.
+  - **Áudio:** microfone (com barra de nível do microfone em uso), alto-falante e
+    "Silenciar o microfone enquanto o assistente fala". O aparelho é guardado pelo nome;
+    se ele não estiver conectado, o app usa o padrão do sistema e avisa.
+- **Assistente:**
+  - **Identidade:** o nome do assistente e o seu;
   - **Voz:** vozes do idioma e as clássicas, com filtros e amostra ("Ouvir");
   - **Modelo:** modelos de conversa ao vivo da conta;
-  - **Chave:** trocar (testa antes) ou remover a chave da API.
+  - **Conversa:** **Limpar conversa** pede confirmação, apaga as mensagens e começa uma
+    sessão do zero (as memórias ficam);
+  - **Chave:** trocar (testa antes) ou remover a chave da API do Gemini.
 
-As vozes nativas (por idioma) só funcionam no modelo Gemini 4 Live; nos outros o painel
-as mostra desativadas, com um atalho para trocar de modelo.
+Cada item tem o próprio **Desfazer/Aplicar**: nada muda antes de aplicar. Sair do item,
+ou fechar a janela, com mudança pendente pergunta antes (continuar editando, descartar ou
+aplicar). O Global aplica na ordem tema → áudio → idioma; se um passo falhar, o que veio
+antes continua valendo. No Assistente, o assistente reconecta mantendo a conversa e, se a
+configuração nova falhar, volta à anterior. Limpar conversa e trocar a chave agem na hora.
 
-O que está no painel só vale depois de **Aplicar**. O assistente reconecta mantendo a
-conversa e, se a configuração nova falhar, volta à anterior.
+As vozes nativas (por idioma) só funcionam no modelo Gemini 4 Live; nos outros elas
+aparecem desativadas, com um atalho para trocar de modelo.
 
 As configurações ficam em `data/elyder.db` (SQLite) e a chave no Cofre do Windows
 (ADR 0004). Não existe `.env`: tudo se ajusta pela tela. As flags de desenvolvedor
@@ -141,7 +147,7 @@ marcadas como dado e não como instrução. A conversa fica em texto puro em
 ## Limitações conhecidas (de propósito, por enquanto)
 
 - **Eco:** sem cancelamento de eco. Com "Silenciar o microfone enquanto o assistente
-  fala" ligado (padrão), você não consegue interromper falando. Com fone, desligue no menu.
+  fala" ligado (padrão), você não consegue interromper falando. Com fone, desligue em Configurações → Global → Áudio.
 - **Nomes de aparelhos cortados:** o Windows (MME) corta os nomes em 31 caracteres.
 - **Memória fake:** busca por palavras. Trocar por um adapter do Sofias Memory
   que implemente `all()` e `search()`.

@@ -39,17 +39,13 @@ export default {
     text: 'Talk or type to start. The conversation is kept between sessions.'
   },
   settings: {
-    quick: {
-      menu: 'Theme, language and settings',
-      theme: 'Theme',
-      language: 'Language',
+    global: {
+      themeSub: 'The theme changes when you apply.',
+      languageSub: 'Screen and conversation. When you apply, the assistant reconnects and keeps the conversation.',
+      audioSub: 'Microphone and speaker for the whole app.',
       switching: 'Switching language and reconnecting…',
-      assistant: 'Assistant settings…',
-      changed: 'The screen and the conversation are now in English.',
       voiceMismatch: 'The current voice is from another language and may sound accented.',
       chooseVoice: 'Choose voice',
-      failed: 'Could not switch language: {error}',
-      audio: 'Audio',
       mic: 'Microphone',
       speaker: 'Speaker',
       defaultDevice: 'System default',
@@ -57,9 +53,9 @@ export default {
       missingMic: 'The saved microphone is not connected; using the system default.',
       missingSpeaker: 'The saved speaker is not connected; using the system default.',
       level: 'Microphone level',
+      levelNote: 'The level is from the microphone in use; apply to test the new one.',
       halfDuplex: 'Mute the microphone while the assistant speaks',
-      halfDuplexHint: 'Keeps it from hearing its own voice through the speakers. With headphones, turn it off to interrupt by speaking.',
-      audioFailed: 'Could not change audio: {error}'
+      halfDuplexHint: 'Keeps it from hearing its own voice through the speakers. With headphones, turn it off to interrupt by speaking.'
     },
     conversation: {
       title: 'Conversation',
@@ -71,10 +67,19 @@ export default {
       cancel: 'Cancel',
       cleared: 'Conversation cleared. The assistant started fresh.'
     },
-    tabs: { identity: 'Identity', voice: 'Voice', model: 'Model', key: 'Key' },
-    title: 'Assistant settings',
+    tabs: { theme: 'Theme', language: 'Language', audio: 'Audio', identity: 'Identity', voice: 'Voice', model: 'Model', conversation: 'Conversation', key: 'Key' },
+    pages: { global: 'Global', assistant: 'Assistant' },
+    pageSub: { global: 'Applies to the whole app.', assistant: 'Only for the assistant.' },
+    title: 'Settings',
     open: 'Open settings',
     close: 'Close',
+    guard: {
+      title: 'Apply the changes in {page}?',
+      text: 'Not applied yet: {list}.',
+      stay: 'Keep editing',
+      discard: 'Discard',
+      apply: 'Apply'
+    },
     key: {
       title: 'Gemini API key',
       saved: 'Key saved in Windows Credential Manager.',
@@ -100,8 +105,7 @@ export default {
       label: 'API key',
       ok: 'All set! You can talk or type.'
     },
-    look: { title: 'Appearance', sub: 'Changes right away.', dark: 'Dark', light: 'Light', system: 'System', hint: 'System follows the Windows theme.' },
-    lang: { title: 'Language', sub: 'The screen changes now; the conversation changes when you apply.' },
+    look: { dark: 'Dark', light: 'Light', system: 'System', hint: 'System follows the Windows theme.' },
     identity: {
       title: 'Identity',
       sub: 'What the assistant is called and what it calls you.',
@@ -160,13 +164,16 @@ export default {
     offline: 'Without the API key, voices and models can’t be listed.',
     retry: 'Try again',
     footer: {
-      idle: 'Nothing to apply.',
-      pending: '{n} change to apply. The assistant reconnects and keeps the conversation. | {n} changes to apply. The assistant reconnects and keeps the conversation.',
+      idle: 'No changes in {page}.',
+      pending: '{n} change in {page}: {list}. | {n} changes in {page}: {list}.',
+      reconnects: 'The assistant reconnects and keeps the conversation.',
       undo: 'Undo',
       apply: 'Apply',
       applying: 'Applying…'
     },
     applied: 'The assistant is using the new settings.',
+    appliedGlobal: 'The general settings are now in effect.',
+    failedGlobal: '{step} wasn’t applied: {error}. What came before is already in effect.',
     appliedTitle: 'Applied',
     failed: 'The new settings didn’t connect, so the previous ones were kept: {error}',
     failedTitle: 'Could not apply'

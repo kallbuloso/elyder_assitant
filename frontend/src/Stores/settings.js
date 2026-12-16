@@ -2,9 +2,19 @@ import { defineStore } from 'pinia'
 import { api } from '../bridge'
 import { setUiLanguage } from '../locales/i18n'
 
-/** Só valem numa sessão nova: ficam pendentes até "Aplicar" no painel.
- *  O idioma também reconecta, mas é aplicado na hora pelo menu rápido. */
-export const APPLY_KEYS = ['assistant_name', 'user_name', 'voice', 'model']
+/** Cada item da janela de Configurações edita um rascunho e só grava ao "Aplicar". */
+export const PAGE_KEYS = {
+  global: ['theme', 'mic_device', 'speaker_device', 'half_duplex', 'language'],
+  assistant: ['assistant_name', 'user_name', 'voice', 'model']
+}
+export const APPLY_KEYS = PAGE_KEYS.assistant
+/** Abas de cada item e as chaves que cada aba edita (para o ponto de pendência). */
+export const PAGE_TABS = {
+  global: { theme: ['theme'], language: ['language'], audio: ['mic_device', 'speaker_device', 'half_duplex'] },
+  assistant: { identity: ['assistant_name', 'user_name'], voice: ['voice'], model: ['model'], conversation: [], key: [] }
+}
+const AUDIO_KEYS = ['mic_device', 'speaker_device', 'half_duplex']
+const clean = (v) => (typeof v === 'string' ? v.trim() : v)
 
 const DEFAULTS = {
   language: 'pt-BR',
@@ -46,7 +56,8 @@ export const useSettingsStore = defineStore('settings', {
     loaded: false,
     online: true,
     open: false,
-    tab: 'identity', // aba do painel: identity | voice | model | key
+    page: 'global', // item da janela: global | assistant
+    tabs: { global: 'theme', assistant: 'identity' }, // última aba de cada item
     switchingLanguage: false,
     applied: { ...DEFAULTS },
     draft: { ...DEFAULTS },
@@ -62,7 +73,16 @@ export const useSettingsStore = defineStore('settings', {
   }),
 
   getters: {
+    /** Mudanças do Assistente ainda não aplicadas. */
     pending: (s) => APPLY_KEYS.filter((k) => s.draft[k] !== s.applied[k]),
+    pendingGlobal: (s) => PAGE_KEYS.global.filter((k) => s.draft[k] !== s.applied[k]),
+    /** Pendências do item: pendingOf('global') | pendingOf('assistant'). */
+    pendingOf() {
+      return (page) => (page === 'global' ? this.pendingGlobal : this.pending)
+    },
+    tabPending() {
+      return (page, tab) => (PAGE_TABS[page][tab] || []).some((k) => this.pendingOf(page).includes(k))
+    },
     /** Nome mostrado na tela: o rascunho, para ver a mudança enquanto digita. */
     displayName: (s) => s.draft.assistant_name.trim() || s.applied.assistant_name,
     nameValid: (s) => s.draft.assistant_name.trim().length > 0,
@@ -90,34 +110,50 @@ export const useSettingsStore = defineStore('settings', {
       setUiLanguage(this.draft.language)
     },
 
-    async setTheme(theme) {
-      this.applied.theme = theme
-      this.draft.theme = theme
-      this.sources.theme = 'tela'
-      await api.saveSettings({ theme })
+    /** Aplica o rascunho do Global nesta ordem: tema → áudio → idioma (o idioma reconecta, por
+     *  isso vai por último). Para na primeira falha; o que veio antes continua aplicado.
+     *  Devolve { error: '', step: '' } ou { error, step } com a aba que falhou. */
+    async applyGlobal() {
+      const pending = this.pendingGlobal
+      if (!pending.length || this.applying) return { error: '', step: '' }
+      this.applying = true
+      try {
+        if (pending.includes('theme')) {
+          const theme = this.draft.theme
+          const r = await api.saveSettings({ theme })
+          if (r && r.ok === false) return { error: r.error || 'erro desconhecido', step: 'theme' }
+          this.applied.theme = theme
+          this.sources.theme = 'tela'
+        }
+        const audio = AUDIO_KEYS.filter((k) => pending.includes(k))
+        if (audio.length) {
+          const error = await this.setAudio(Object.fromEntries(audio.map((k) => [k, this.draft[k]])))
+          if (error) return { error, step: 'audio' }
+        }
+        if (pending.includes('language')) {
+          const language = this.draft.language
+          this.switchingLanguage = true
+          try {
+            const r = await api.apply({ language })
+            if (!r?.ok) return { error: r?.error || 'erro desconhecido', step: 'language' }
+          } finally {
+            this.switchingLanguage = false
+          }
+          this.applied.language = language
+          this.sources.language = 'tela'
+          setUiLanguage(language)
+          this.loadVoices(language)
+        }
+        return { error: '', step: '' }
+      } finally {
+        this.applying = false
+      }
     },
 
-    /** Troca tela e conversa juntas, na hora (reconecta). Devolve '' ou a mensagem de erro;
-     *  com erro, a tela volta ao idioma anterior. */
-    async setLanguage(language) {
-      const previous = this.applied.language
-      if (language === previous || this.switchingLanguage) return ''
-      this.switchingLanguage = true
-      setUiLanguage(language)
-      try {
-        const r = await api.apply({ language })
-        if (!r?.ok) {
-          setUiLanguage(previous)
-          return r?.error || 'erro desconhecido'
-        }
-        this.applied.language = language
-        this.draft.language = language
-        this.sources.language = 'tela'
-        this.loadVoices(language)
-        return ''
-      } finally {
-        this.switchingLanguage = false
-      }
+    /** Joga fora o rascunho de um item (ou de todos). */
+    discard(page) {
+      const keys = page ? PAGE_KEYS[page] : Object.keys(this.applied)
+      for (const k of keys) this.draft[k] = this.applied[k]
     },
 
     /** Testa e guarda a chave. Devolve { error } ou { warning } (Cofre indisponível). */
@@ -144,19 +180,28 @@ export const useSettingsStore = defineStore('settings', {
       return ''
     },
 
-    openPanel(tab = this.tab) {
-      this.tab = tab
+    /** Abre a janela; sem argumentos, no último item e aba usados. */
+    openSettings(page = this.page, tab = this.tabs[page]) {
+      this.discard() // rascunho que ficou de uma janela fechada por fora (limpar, remover chave)
+      this.page = page
+      this.tabs[page] = tab
       this.open = true
     },
 
+    /** Fecha sem perguntar (limpar conversa, remover chave): o rascunho é descartado. */
+    closeSettings() {
+      this.discard()
+      this.open = false
+    },
+
     undo() {
-      this.draft = { ...this.applied }
+      this.discard('assistant')
     },
 
     /** Devolve '' se aplicou ou a mensagem de erro (a configuração anterior continua). */
     async apply() {
       if (!this.pending.length || !this.nameValid || this.applying) return ''
-      const patch = Object.fromEntries(this.pending.map((k) => [k, typeof this.draft[k] === 'string' ? this.draft[k].trim() : this.draft[k]]))
+      const patch = Object.fromEntries(this.pending.map((k) => [k, clean(this.draft[k])]))
       this.applying = true
       try {
         const r = await api.apply(patch)
@@ -202,17 +247,17 @@ export const useSettingsStore = defineStore('settings', {
       if (r?.inputs) Object.assign(this.audio, { inputs: r.inputs, outputs: r.outputs, missing: r.missing })
     },
 
-    /** Microfone, alto-falante e meio-duplex valem na hora (sem reconectar).
+    /** Microfone, alto-falante e meio-duplex (sem reconectar). Chamado pelo applyGlobal().
      *  Devolve '' ou a mensagem de erro (o aparelho anterior continua). */
     async setAudio(patch) {
-      const clean = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, typeof v === 'boolean' ? (v ? '1' : '0') : v]))
+      const values = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, typeof v === 'boolean' ? (v ? '1' : '0') : v]))
       this.audio.saving = true
       try {
-        const r = await api.setAudio(clean)
+        const r = await api.setAudio(values)
         if (!r?.ok) return r?.error || 'erro desconhecido'
-        Object.assign(this.applied, clean)
-        Object.assign(this.draft, clean)
-        for (const k of Object.keys(clean)) this.sources[k] = 'tela'
+        Object.assign(this.applied, values)
+        Object.assign(this.draft, values)
+        for (const k of Object.keys(values)) this.sources[k] = 'tela'
         if (r.inputs) Object.assign(this.audio, { inputs: r.inputs, outputs: r.outputs, missing: r.missing })
         return ''
       } finally {

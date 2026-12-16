@@ -1,5 +1,6 @@
 <script setup>
 const settings = useSettingsStore()
+const { t } = useI18n()
 </script>
 
 <template>
@@ -11,7 +12,20 @@ const settings = useSettingsStore()
     <span class="name">{{ settings.displayName }}</span>
     <span class="spacer" />
     <ConnectionChip v-if="settings.key.saved" />
-    <QuickMenu />
+    <button
+      type="button"
+      class="gear"
+      :aria-label="t('settings.open')"
+      :title="t('settings.title')"
+      aria-haspopup="dialog"
+      :aria-expanded="settings.open"
+      @click="settings.openSettings()"
+    >
+      <AppIcon
+        icon="ri:settings-3-line"
+        size="18"
+      />
+    </button>
   </header>
 </template>
 
@@ -37,5 +51,23 @@ const settings = useSettingsStore()
 }
 .spacer {
   flex: 1;
+}
+.gear {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ely-ink-2);
+  cursor: pointer;
+}
+.gear:hover,
+.gear:focus-visible,
+.gear[aria-expanded='true'] {
+  color: var(--ely-ink);
+  border-color: var(--ely-line-2);
+  background: var(--ely-raised);
 }
 </style>

@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apply = vi.fn()
+const saveSettings = vi.fn(async () => ({ ok: true }))
 const setApiKey = vi.fn()
 const removeApiKey = vi.fn()
 const setAudio = vi.fn()
@@ -15,7 +16,7 @@ vi.mock('../src/bridge', () => ({
       online: keyState.saved,
       key: { ...keyState }
     }),
-    saveSettings: async () => ({ ok: true }),
+    saveSettings: (patch) => saveSettings(patch),
     apply: (patch) => apply(patch),
     setApiKey: (key) => setApiKey(key),
     removeApiKey: () => removeApiKey(),
@@ -32,35 +33,89 @@ describe('settings store', () => {
     setActivePinia(createPinia())
     keyState = { saved: true, vault: true }
     apply.mockReset()
+    saveSettings.mockClear()
+    setAudio.mockReset()
     setApiKey.mockReset()
     removeApiKey.mockReset()
     await useSettingsStore().load()
   })
 
-  it('só idioma, nomes, voz e modelo ficam pendentes; tema não', async () => {
+  it('cada item tem as próprias pendências', async () => {
     const s = useSettingsStore()
-    await s.setTheme('light')
-    expect(s.pending).toEqual([])
+    s.draft.theme = 'light'
+    s.draft.mic_device = 'USB'
+    expect(s.pendingOf('global')).toEqual(['theme', 'mic_device'])
+    expect(s.pendingOf('assistant')).toEqual([])
+    expect(s.tabPending('global', 'audio')).toBe(true)
+    expect(s.tabPending('global', 'language')).toBe(false)
     s.draft.assistant_name = 'Sofia'
     s.draft.voice = 'pt-br-advisor-1'
     expect(s.pending).toEqual(['assistant_name', 'voice'])
     expect(s.displayName).toBe('Sofia')
+    s.discard('global') // Desfazer do Global não mexe no Assistente
+    expect(s.pendingOf('global')).toEqual([])
+    expect(s.pending).toEqual(['assistant_name', 'voice'])
   })
 
-  it('idioma aplica na hora: tela e conversa; se falhar, a tela volta', async () => {
+  it('nada do Global muda antes de aplicar', async () => {
+    const s = useSettingsStore()
+    s.draft.theme = 'light'
+    s.draft.language = 'en'
+    expect(s.applied.theme).toBe('dark')
+    expect(i18n.global.locale.value).toBe('pt_BR')
+    expect(saveSettings).not.toHaveBeenCalled()
+    expect(apply).not.toHaveBeenCalled()
+  })
+
+  it('aplicar o Global segue tema → áudio → idioma', async () => {
     const s = useSettingsStore()
     s.loadVoices = () => {}
-    apply.mockResolvedValueOnce({ ok: false, error: 'sem conexão' })
-    expect(await s.setLanguage('en')).toBe('sem conexão')
-    expect(i18n.global.locale.value).toBe('pt_BR')
-    expect(s.applied.language).toBe('pt-BR')
-
-    apply.mockResolvedValueOnce({ ok: true })
-    expect(await s.setLanguage('en')).toBe('')
-    expect(apply).toHaveBeenLastCalledWith({ language: 'en' })
+    const calls = []
+    saveSettings.mockImplementationOnce(async (p) => (calls.push(['tema', p]), { ok: true }))
+    setAudio.mockImplementationOnce(async (p) => (calls.push(['áudio', p]), { ok: true }))
+    apply.mockImplementationOnce(async (p) => (calls.push(['idioma', p]), { ok: true }))
+    Object.assign(s.draft, { language: 'en', half_duplex: '0', theme: 'light' })
+    expect(await s.applyGlobal()).toEqual({ error: '', step: '' })
+    expect(calls).toEqual([
+      ['tema', { theme: 'light' }],
+      ['áudio', { half_duplex: '0' }],
+      ['idioma', { language: 'en' }]
+    ])
+    expect(s.applied).toMatchObject({ theme: 'light', half_duplex: '0', language: 'en' })
     expect(i18n.global.locale.value).toBe('en')
-    expect(s.applied.language).toBe('en')
-    expect(s.pending).toEqual([]) // não depende do Aplicar do painel
+    expect(s.pendingOf('global')).toEqual([])
+    i18n.global.locale.value = 'pt_BR'
+  })
+
+  it('se o idioma falha, tema e áudio ficam e só o idioma continua pendente', async () => {
+    const s = useSettingsStore()
+    setAudio.mockResolvedValueOnce({ ok: true })
+    apply.mockResolvedValueOnce({ ok: false, error: 'sem conexão' })
+    Object.assign(s.draft, { theme: 'light', mic_device: 'USB', language: 'en' })
+    expect(await s.applyGlobal()).toEqual({ error: 'sem conexão', step: 'language' })
+    expect(s.applied).toMatchObject({ theme: 'light', mic_device: 'USB', language: 'pt-BR' })
+    expect(s.pendingOf('global')).toEqual(['language'])
+    expect(i18n.global.locale.value).toBe('pt_BR') // a tela não mudou de idioma
+  })
+
+  it('se o áudio falha, o idioma nem é tentado', async () => {
+    const s = useSettingsStore()
+    setAudio.mockResolvedValueOnce({ ok: false, error: 'aparelho ocupado' })
+    Object.assign(s.draft, { mic_device: 'USB', language: 'en' })
+    expect(await s.applyGlobal()).toEqual({ error: 'aparelho ocupado', step: 'audio' })
+    expect(apply).not.toHaveBeenCalled()
+    expect(s.pendingOf('global')).toEqual(['mic_device', 'language'])
+  })
+
+  it('abrir de novo descarta o que ficou de uma janela fechada por fora', async () => {
+    const s = useSettingsStore()
+    s.openSettings('assistant', 'voice')
+    expect([s.open, s.page, s.tabs.assistant]).toEqual([true, 'assistant', 'voice'])
+    s.draft.assistant_name = 'Sofia'
+    s.closeSettings()
+    expect(s.pending).toEqual([])
+    s.openSettings()
+    expect([s.page, s.tabs.assistant]).toEqual(['assistant', 'voice']) // volta onde estava
   })
 
   it('aplicar com sucesso vira o valor aplicado; com erro, continua pendente', async () => {
@@ -181,7 +236,7 @@ describe('áudio e limpar conversa', () => {
     await useSettingsStore().load()
   })
 
-  it('troca o áudio na hora, sem pendência, e mantém o anterior se falhar', async () => {
+  it('setAudio grava o aparelho e mantém o anterior se falhar', async () => {
     const s = useSettingsStore()
     expect(s.applied.half_duplex).toBe('1') // padrão: ligado
     setAudio.mockResolvedValueOnce({ ok: false, error: 'aparelho ocupado' })
@@ -193,7 +248,7 @@ describe('áudio e limpar conversa', () => {
     expect(s.applied).toMatchObject({ mic_device: 'USB', half_duplex: '0' })
     expect(s.sources.mic_device).toBe('tela')
     expect(s.audio.inputs).toEqual(['USB'])
-    expect(s.pending).toEqual([]) // não passa pelo Aplicar
+    expect(s.pendingOf('global')).toEqual([])
   })
 
   it('limpar conversa devolve erro ou aviso', async () => {

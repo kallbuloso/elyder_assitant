@@ -14,7 +14,7 @@ const settings = useSettingsStore()
       <MessageList />
       <Composer />
     </template>
-    <SettingsDrawer />
+    <SettingsDialog />
   </div>
 </template>
 
