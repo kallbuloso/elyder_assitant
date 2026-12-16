@@ -96,7 +96,7 @@ const onTabKey = (e) => {
     :before-close="requestClose"
     :show-close="false"
     :fullscreen="fullscreen"
-    width="860px"
+    width="1003px"
     align-center
     append-to-body
     class="ely-settings"
@@ -337,7 +337,9 @@ const onTabKey = (e) => {
 }
 .frame {
   position: relative;
-  height: 520px;
+  /* altura: 85% da janela (~730px na janela inicial do app, 1180×860); 58px = cabeçalho.
+     largura: 1003px, limitada pelo max-width global abaixo em janelas estreitas */
+  height: calc(85vh - 58px);
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
   border-top: 1px solid var(--ely-line);
