@@ -67,9 +67,19 @@ export default {
       cancel: 'Cancelar',
       cleared: 'Conversa limpa. O assistente começou do zero.'
     },
-    tabs: { theme: 'Tema', language: 'Idioma', audio: 'Áudio', identity: 'Identidade', voice: 'Voz', model: 'Modelo', conversation: 'Conversa', key: 'Chave' },
-    pages: { global: 'Global', assistant: 'Assistente' },
-    pageSub: { global: 'Vale para o app inteiro.', assistant: 'Só do assistente.' },
+    tabs: {
+      theme: 'Tema',
+      language: 'Idioma',
+      audio: 'Áudio',
+      identity: 'Identidade',
+      voice: 'Voz',
+      model: 'Modelo',
+      conversation: 'Conversa',
+      key: 'Chave',
+      memory: 'Sofias Memory'
+    },
+    pages: { global: 'Global', assistant: 'Assistente', connections: 'Conexões' },
+    pageSub: { global: 'Vale para o app inteiro.', assistant: 'Só do assistente.', connections: 'Serviços que o app usa. Cada um testa e salva na hora.' },
     title: 'Configurações',
     open: 'Abrir configurações',
     close: 'Fechar',
@@ -79,6 +89,43 @@ export default {
       stay: 'Continuar editando',
       discard: 'Descartar',
       apply: 'Aplicar'
+    },
+    memory: {
+      title: 'Sofias Memory',
+      sub: 'A memória de longo prazo do assistente. Só saem do computador os fatos que você pedir para lembrar e as perguntas de busca.',
+      url: 'Endereço',
+      urlPlaceholder: 'https://memoria.exemplo.com',
+      urlHint: 'Use https://. http:// só vale para localhost.',
+      key: 'Chave (X-API-Key)',
+      keyPlaceholder: 'Cole a chave aqui',
+      keyKeep: 'Chave salva no Cofre. Deixe vazio para manter.',
+      testSave: 'Testar e salvar',
+      testing: 'Testando…',
+      saved: 'Sofias Memory conectado. O assistente já está usando.',
+      remove: 'Remover conexão',
+      removeTitle: 'Remover a conexão?',
+      removeText: 'A chave sai do Cofre do Windows e o assistente fica sem memória. As memórias continuam no Sofias Memory.',
+      removeConfirm: 'Remover',
+      removed: 'Conexão removida. O assistente está sem memória.',
+      cancel: 'Cancelar',
+      state: {
+        ok: 'Conectado',
+        unavailable: 'Fora do ar',
+        rejected: 'Chave recusada',
+        unsupported: 'Versão sem suporte',
+        not_configured: 'Não configurado'
+      },
+      down: 'A memória está indisponível. O assistente segue conversando sem ela.',
+      back: 'A memória voltou.',
+      rejectedNote: 'O Sofias Memory recusou a chave. Troque-a em Configurações → Conexões.',
+      reason: {
+        invalid_url: 'Endereço inválido: use https:// (http:// só em localhost), sem usuário, senha ou parâmetros.',
+        redirected: 'O servidor tentou redirecionar. Informe o endereço final do Sofias Memory.',
+        unavailable: 'O Sofias Memory não respondeu. Confira o endereço e se o servidor está no ar.',
+        rejected: 'A chave foi recusada pelo Sofias Memory.',
+        unsupported: 'Este servidor não oferece a Cognitive Memory v1.',
+        invalid_key: 'Informe a chave do Sofias Memory (sem espaços).'
+      }
     },
     key: {
       title: 'Chave da API do Gemini',

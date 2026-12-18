@@ -5,13 +5,15 @@ import { setUiLanguage } from '../locales/i18n'
 /** Cada item da janela de Configurações edita um rascunho e só grava ao "Aplicar". */
 export const PAGE_KEYS = {
   global: ['theme', 'mic_device', 'speaker_device', 'half_duplex', 'language'],
-  assistant: ['assistant_name', 'user_name', 'voice', 'model']
+  assistant: ['assistant_name', 'user_name', 'voice', 'model'],
+  connections: [] // cada conexão testa e salva sozinha (Slice 08): nada fica pendente
 }
 export const APPLY_KEYS = PAGE_KEYS.assistant
 /** Abas de cada item e as chaves que cada aba edita (para o ponto de pendência). */
 export const PAGE_TABS = {
   global: { theme: ['theme'], language: ['language'], audio: ['mic_device', 'speaker_device', 'half_duplex'] },
-  assistant: { identity: ['assistant_name', 'user_name'], voice: ['voice'], model: ['model'], conversation: [], key: [] }
+  assistant: { identity: ['assistant_name', 'user_name'], voice: ['voice'], model: ['model'], conversation: [], key: [] },
+  connections: { memory: [] }
 }
 const AUDIO_KEYS = ['mic_device', 'speaker_device', 'half_duplex']
 const clean = (v) => (typeof v === 'string' ? v.trim() : v)
@@ -56,8 +58,8 @@ export const useSettingsStore = defineStore('settings', {
     loaded: false,
     online: true,
     open: false,
-    page: 'global', // item da janela: global | assistant
-    tabs: { global: 'theme', assistant: 'identity' }, // última aba de cada item
+    page: 'global', // item da janela: global | assistant | connections
+    tabs: { global: 'theme', assistant: 'identity', connections: 'memory' }, // última aba de cada item
     switchingLanguage: false,
     applied: { ...DEFAULTS },
     draft: { ...DEFAULTS },
@@ -78,7 +80,7 @@ export const useSettingsStore = defineStore('settings', {
     pendingGlobal: (s) => PAGE_KEYS.global.filter((k) => s.draft[k] !== s.applied[k]),
     /** Pendências do item: pendingOf('global') | pendingOf('assistant'). */
     pendingOf() {
-      return (page) => (page === 'global' ? this.pendingGlobal : this.pending)
+      return (page) => (page === 'global' ? this.pendingGlobal : page === 'assistant' ? this.pending : [])
     },
     tabPending() {
       return (page, tab) => (PAGE_TABS[page][tab] || []).some((k) => this.pendingOf(page).includes(k))

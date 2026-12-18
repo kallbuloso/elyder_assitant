@@ -103,9 +103,55 @@ class MemoryItem:
 @dataclass(frozen=True)
 class MemoryHit:
     item: MemoryItem
-    score: float                    # 0..1
+    relevance: float                # valor do provider; no Sofias Memory, cosseno em [-1, 1]
+
+    @property
+    def score(self) -> float:
+        """Só para exibir: 0..1. Nunca use para filtrar (filtre por `relevance`)."""
+        return min(1.0, max(0.0, self.relevance))
+
+
+class MemoryUnavailable(Exception):
+    """A memória não pôde responder. `reason`: not_configured | unavailable | rejected |
+    unsupported. Texto sempre nosso, nunca de terceiros (ADR 0005, item 6)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class RememberResult:
+    """`status`: saved | not_saved | unknown (tempo esgotado: pode ter gravado)."""
+    status: str
+    reason: str = ""
+    memory_id: str = ""
+
+
+@dataclass
+class TurnInfo:
+    """O turno em que uma ação roda, visto pelo app (não pelo modelo). Usado pela trava de
+    gravação (ADR 0005, item 2). `pending`: fato que pediu confirmação no turno anterior;
+    `offered`: o assistente terminou o turno anterior perguntando se podia guardar algo."""
+    conversation_id: str
+    turn_id: str
+    user_text: str            # transcrição do usuário neste turno ("" se ainda não chegou)
+    user_started: bool        # o turno foi aberto por fala ou texto do usuário
+    wrote: bool = False       # já houve gravação neste turno
+    pending: str = ""
+    offered: bool = False
+    on_written: Any = None    # Callable[[], None]
+    on_pending: Any = None    # Callable[[str], None]
 
 
 class MemoryProvider(Protocol):
+    """Leitura. O que voltar de `describe` vai ao modelo como dado, nunca como instrução."""
     def all(self) -> list[MemoryItem]: ...
-    def search(self, query: str, k: int = 4) -> list[MemoryHit]: ...
+    def search(self, query: str, k: int = 4) -> list[MemoryHit]: ...   # pode levantar MemoryUnavailable
+    def describe(self, hits: list[MemoryHit]) -> str: ...
+
+
+class MemoryWriter(Protocol):
+    """Escrita, separada da leitura (ADR 0005, item 10). Quem autoriza é quem chama: o
+    provider só grava; a trava "só com pedido do usuário" fica na ação (ADR 0005, item 2)."""
+    def remember(self, content: str, kind: str, *, conversation_id: str, turn_id: str) -> RememberResult: ...

@@ -1,6 +1,7 @@
 <script setup>
 // Janela de Configurações (Slice 07): um item por dono (Global, Assistente), cada um com suas abas
 // e o próprio Desfazer/Aplicar. Sair de um item, ou fechar, com mudança pendente pergunta antes.
+// Conexões (Slice 08): cada aba testa e salva na hora, sem Desfazer/Aplicar.
 import { LANGUAGE_NAMES } from '@/locales/i18n'
 import { PAGE_TABS } from '@/Stores/settings'
 
@@ -11,7 +12,8 @@ const { width, height } = useWindowSize()
 
 const PAGES = [
   { id: 'global', icon: 'ri:global-line' },
-  { id: 'assistant', icon: 'ri:sparkling-line' }
+  { id: 'assistant', icon: 'ri:sparkling-line' },
+  { id: 'connections', icon: 'ri:plug-line' }
 ]
 // janela do app menor que a mínima: as configurações ocupam a tela
 const fullscreen = computed(() => width.value < 900 || height.value < 620)
@@ -219,9 +221,11 @@ const onTabKey = (e) => {
           </template>
           <ClearConversation v-else-if="tab === 'conversation'" />
           <KeyPanel v-else-if="tab === 'key'" />
+          <MemorySettings v-else-if="tab === 'memory'" />
         </div>
 
         <footer
+          v-if="page !== 'connections'"
           class="foot"
           :class="{ dirty: pending.length }"
         >

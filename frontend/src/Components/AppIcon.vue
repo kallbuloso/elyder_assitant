@@ -14,6 +14,7 @@ import IconDelete from '~icons/ri/delete-bin-line'
 import IconGlobal from '~icons/ri/global-line'
 import IconLoader from '~icons/ri/loader-4-line'
 import IconMoon from '~icons/ri/moon-line'
+import IconPlug from '~icons/ri/plug-line'
 import IconPlay from '~icons/ri/play-fill'
 import IconSettings from '~icons/ri/settings-3-line'
 import IconShield from '~icons/ri/shield-check-line'
@@ -37,6 +38,7 @@ const icons = {
   'ri:global-line': IconGlobal,
   'ri:loader-4-line': IconLoader,
   'ri:moon-line': IconMoon,
+  'ri:plug-line': IconPlug,
   'ri:play-fill': IconPlay,
   'ri:settings-3-line': IconSettings,
   'ri:sparkling-line': IconSparkling,

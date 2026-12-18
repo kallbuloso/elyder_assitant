@@ -7,7 +7,7 @@ de voz junto do campo de mensagem. A estrutura conversacional segue a do Jarvis,
 ```text
 microfone / texto ─► Assistant ─► VoiceProvider (Gemini Live) ─► alto-falante
                        │  │  ▲
-                       │  │  └── recall_memory ─► MemoryProvider (fake → Sofias Memory)
+                       │  │  └── recall_memory / remember_fact ─► MemoryRouter ─► Sofias Memory (ou sem memória)
                        │  └───── ConversationStore (data/conversation.json: turnos + handle)
                        ▼
                   HudBridge ─► window.hud.* ─► frontend/ (Vue 3 + Vite, dentro do pywebview)
@@ -49,6 +49,11 @@ A engrenagem no cabeçalho abre a janela de **Configurações**, organizada por 
   - **Conversa:** **Limpar conversa** pede confirmação, apaga as mensagens e começa uma
     sessão do zero (as memórias ficam);
   - **Chave:** trocar (testa antes) ou remover a chave da API do Gemini.
+- **Conexões:**
+  - **Sofias Memory:** endereço e chave da memória de longo prazo. **Testar e salvar** só
+    grava se o servidor oferecer a Cognitive Memory v1; a chave vai só para o Cofre do
+    Windows (entrada própria) e nunca volta para a tela. **Remover** apaga a chave do Cofre
+    e o assistente fica sem memória. Conexões não tem Desfazer/Aplicar: cada aba age na hora.
 
 Cada item tem o próprio **Desfazer/Aplicar**: nada muda antes de aplicar. Sair do item,
 ou fechar a janela, com mudança pendente pergunta antes (continuar editando, descartar ou
@@ -94,10 +99,13 @@ Organizada no estilo do Jarvis (pastas por responsabilidade), dentro do pacote `
 | `elyder/core/action_loader.py` | Descobre `elyder/actions/*.py`, valida e despacha as ferramentas do modelo. |
 | `elyder/core/prompt.py` + `prompts/system.<idioma>.md` | Instrução de sistema por idioma: identidade, data/hora e, sem handle, o histórico. |
 | `elyder/core/audio.py` | Mic 16 kHz / alto-falante 24 kHz, PCM16, nível RMS. |
-| `elyder/actions/` | Uma ação por arquivo (hoje: `recall_memory`). |
+| `elyder/actions/` | Uma ação por arquivo (hoje: `recall_memory` e `remember_fact`). |
 | `elyder/providers/gemini_live.py` | Único arquivo que conhece o SDK do Gemini. |
 | `elyder/memory/conversation.py` | Conversa persistente: turnos e handle em `data/conversation.json`. |
-| `elyder/memory/fake.py` + `data/memories.json` | Memória de exemplo até o Sofias Memory. O JSON é local (fora do git); sem ele, começa vazia. |
+| `elyder/memory/sofias.py` | Cliente do Sofias Memory (Cognitive Memory v1): sem redirecionamento, prazo total, chave protegida, pausa depois de falha. |
+| `elyder/memory/connection.py` | Conexão: endereço no banco, chave no Cofre, testa antes de salvar e troca a memória em uso. |
+| `elyder/memory/router.py` + `none.py` | A memória em uso (troca sem reconectar) e o "sem memória". |
+| `elyder/memory/fake.py` | Memória de exemplo, só para os testes. |
 | `elyder/gui/bridge.py` | Python → JS numa thread própria; nível de áudio coalescido a ~25 Hz. |
 | `elyder/gui/window.py` | Janela pywebview: carrega o build (ou o Vite em dev), ícone, API exposta ao JS e thread da voz. |
 | `frontend/` | Interface em Vue 3 + Vite + Element Plus, com as convenções do breeze-element-plus (ADR 0002). |
@@ -124,8 +132,10 @@ TOOL = {
 ```
 
 Arquivo com erro ou `TOOL` inválido é ignorado com aviso no log; o app sobe mesmo assim.
-Contexto disponível: `memory`, `hud`, `conversation`. Handlers síncronos rodam numa
-thread, então uma ação lenta não trava o áudio.
+Contexto disponível: `memory`, `hud`, `conversation` e `turn` (o turno atual, visto pelo
+app). Handlers síncronos rodam numa thread, então uma ação lenta não trava o áudio. Uma
+exceção nunca chega ao modelo como texto: ele recebe só um código e uma frase segura. Para
+dar um motivo ao modelo, levante `ActionError(code, message)` com texto seu.
 
 ## Contrato da interface (`window.hud`)
 
@@ -133,7 +143,8 @@ thread, então uma ação lenta não trava o áudio.
 `chat(id, role, text, final, via)` (mesma id atualiza a mesma mensagem; `via` é
 `voice` ou `text`), `setHistory([{role,text,ts,via}])`,
 `setConnection('connecting'|'connected'|'reconnecting'|'error', detalhe)`,
-`notify(tipo, texto, título)`. `transcript`, `setMemories`, `focus`, `recall` e
+`notify(tipo, texto, título)`, `setMemoryState('ok'|'unavailable'|'rejected'|'unsupported'|'not_configured')`
+(avisa uma vez por mudança). `transcript`, `setMemories`, `focus`, `recall` e
 `dimRecall` ficaram do HUD antigo e hoje não fazem nada.
 
 ## Como a conversa continua depois de fechar
@@ -149,8 +160,11 @@ marcadas como dado e não como instrução. A conversa fica em texto puro em
 - **Eco:** sem cancelamento de eco. Com "Silenciar o microfone enquanto o assistente
   fala" ligado (padrão), você não consegue interromper falando. Com fone, desligue em Configurações → Global → Áudio.
 - **Nomes de aparelhos cortados:** o Windows (MME) corta os nomes em 31 caracteres.
-- **Memória fake:** busca por palavras. Trocar por um adapter do Sofias Memory
-  que implemente `all()` e `search()`.
+- **Memória só com pedido:** o assistente guarda um fato só quando você pede ("lembre
+  que…", "guarda isso"). Quem garante é o app, pela sua fala no turno, e não o prompt. Se a
+  transcrição chegar atrasada, ele pergunta se pode guardar; um "sim" no turno seguinte
+  confirma. Esquecer e corrigir por voz ainda não existem: apague direto no Sofias Memory.
+- **Sem lista de memórias:** a tela não mostra as memórias nem o "Usou: …".
 
 ## Testes
 

@@ -20,6 +20,7 @@ from ..providers.gemini_catalog import GeminiCatalog
 from ..providers.gemini_live import native_voice_error
 from ..api_key import check_key, clean_key, redact
 from ..core.audio import find_device, list_devices
+from ..memory.connection import MemoryConnection
 from ..settings_db import AUDIO_KEYS, SettingsDB, validate
 from .bridge import HudBridge
 
@@ -82,8 +83,10 @@ class Api:
     """Exposto ao JS como window.pywebview.api.* (atributos com _ não são expostos)."""
 
     def __init__(self, runtime: Runtime, hud: HudBridge, *, settings: Settings | None = None,
-                 db: SettingsDB | None = None, vault: Any = None, check: Callable[[str], str] = check_key) -> None:
+                 db: SettingsDB | None = None, vault: Any = None, check: Callable[[str], str] = check_key,
+                 memory: MemoryConnection | None = None) -> None:
         self._runtime, self._hud = runtime, hud
+        self._memory = memory
         self._loaded = False
         self._db, self._vault, self._check = db, vault, check
         self._prefs = settings.prefs() if settings else {}
@@ -241,6 +244,23 @@ class Api:
         log.info("chave da API removida do Cofre")
         return {"ok": True}
 
+    # ---- Sofias Memory (Slice 08): a chave entra, nunca sai ----
+    def memory_status(self) -> dict[str, Any]:
+        if self._memory is None:
+            return {"configured": False, "url": "", "key_saved": False, "state": "not_configured"}
+        return self._memory.status()
+
+    def save_memory_connection(self, url: Any, key: Any = None) -> dict[str, Any]:
+        """Testa e grava. Nunca devolve a chave; o erro é sempre texto nosso."""
+        if self._memory is None:
+            return {"ok": False, "error": "memória indisponível nesta janela"}
+        return self._memory.save(url, key)
+
+    def remove_memory_connection(self) -> dict[str, Any]:
+        if self._memory is None:
+            return {"ok": True}
+        return self._memory.remove()
+
     def models(self) -> dict[str, Any]:
         return self._catalog_call(lambda c: c.models())
 
@@ -273,7 +293,8 @@ class Api:
         self._sources.update({k: "tela" for k in clean})
 
 
-def run(settings: Settings, factory: Factory, hud: HudBridge, *, db: SettingsDB, vault: Any) -> None:
+def run(settings: Settings, factory: Factory, hud: HudBridge, *, db: SettingsDB, vault: Any,
+        memory: MemoryConnection | None = None) -> None:
     """Abre a janela e bloqueia até ela fechar. Com chave, o assistente começa junto;
     sem chave, começa quando a pessoa colar uma na tela."""
     _set_app_id()
@@ -282,7 +303,7 @@ def run(settings: Settings, factory: Factory, hud: HudBridge, *, db: SettingsDB,
         runtime.start(settings.gemini_api_key)
 
     url, html = _ui_source(settings)
-    api = Api(runtime, hud, settings=settings, db=db, vault=vault)
+    api = Api(runtime, hud, settings=settings, db=db, vault=vault, memory=memory)
     window = webview.create_window(
         settings.assistant_name, url=url, html=html, js_api=api,
         width=1180, height=860, min_size=(900, 620), background_color="#0b1214",

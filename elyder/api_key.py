@@ -11,28 +11,30 @@ log = logging.getLogger("elyder")
 
 SERVICE = "Elyder Assistant"
 USERNAME = "gemini_api_key"
+MEMORY_USERNAME = "sofias_memory_api_key"   # entrada própria, separada da do Gemini (ADR 0005)
 KEY_MAX = 200
 
 
 class KeyVault:
-    """Ler, salvar e apagar a chave. `service` muda só nos testes do app real."""
+    """Ler, salvar e apagar uma chave. `service` muda só nos testes do app real; `username`
+    separa as entradas (Gemini e Sofias Memory)."""
 
-    def __init__(self, service: str = SERVICE) -> None:
-        self.service = service
+    def __init__(self, service: str = SERVICE, username: str = USERNAME) -> None:
+        self.service, self.username = service, username
 
     def get(self) -> str:
         import keyring
-        return (keyring.get_password(self.service, USERNAME) or "").strip()
+        return (keyring.get_password(self.service, self.username) or "").strip()
 
     def set(self, key: str) -> None:
         import keyring
-        keyring.set_password(self.service, USERNAME, key)
+        keyring.set_password(self.service, self.username, key)
 
     def delete(self) -> None:
         import keyring
         from keyring.errors import PasswordDeleteError
         try:
-            keyring.delete_password(self.service, USERNAME)
+            keyring.delete_password(self.service, self.username)
         except PasswordDeleteError:
             pass   # já não estava lá
 

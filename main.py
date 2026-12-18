@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 import sys
 
-from elyder.api_key import KeyVault
+from elyder.api_key import MEMORY_USERNAME, KeyVault
 from elyder.config import ROOT, load_settings
 from elyder.core.assistant import Assistant
 from elyder.gui import window
 from elyder.gui.bridge import HudBridge
+from elyder.memory.connection import MemoryConnection
 from elyder.memory.conversation import ConversationStore
-from elyder.memory.fake import FakeMemory
+from elyder.memory.router import MemoryRouter
 from elyder.providers.gemini_catalog import GeminiCatalog
 from elyder.providers.gemini_live import GeminiLiveProvider
 from elyder.settings_db import SettingsDB
@@ -48,12 +49,17 @@ def main() -> None:
     settings = load_settings(db=db, vault=vault)
     if not settings.gemini_api_key:
         log.info("sem chave no Cofre do Windows: a janela pede a chave")
+    hud = HudBridge()
+    # memória fora do Assistente: sobrevive à troca de chave e troca sem reconectar (Slice 08)
+    memory = MemoryRouter()
+    connection = MemoryConnection(db, KeyVault(username=MEMORY_USERNAME), memory, on_change=hud.memory_state)
+    connection.start()
 
     def factory(key: str) -> tuple[Assistant, GeminiCatalog]:
         cur = load_settings(db=db, vault=None)   # o que estiver salvo agora, não na abertura
         provider = GeminiLiveProvider(api_key=key, model=cur.model, voice=cur.voice, language=cur.language)
         assistant = Assistant(
-            provider, FakeMemory(cur.data_dir / "memories.json"), hud,
+            provider, memory, hud,
             ConversationStore(cur.data_dir / "conversation.json"),
             assistant_name=cur.assistant_name, user_name=cur.user_name,
             language=cur.language, model=cur.model, voice=cur.voice or "",
@@ -61,8 +67,7 @@ def main() -> None:
         )
         return assistant, GeminiCatalog(key, cur.data_dir)
 
-    hud = HudBridge()
-    window.run(settings, factory, hud, db=db, vault=vault)
+    window.run(settings, factory, hud, db=db, vault=vault, memory=connection)
 
 
 if __name__ == "__main__":

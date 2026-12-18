@@ -8,6 +8,8 @@
 import { useToast } from './composables/useToast'
 import { useChatStore } from './Stores/chat'
 import { useSettingsStore } from './Stores/settings'
+import { useMemoryStore } from './Stores/memory'
+import { i18n } from './locales/i18n'
 
 let store = null
 
@@ -24,6 +26,7 @@ export function installBridge(pinia) {
     setHistory: (turns) => store.setHistory(turns),
     setConnection: (state, detail) => store.setConnection(state, detail),
     notify: (type, text, title) => useToast().notify({ type, text, title }),
+    setMemoryState: (state) => memoryChanged(useMemoryStore(pinia), state),
     // HUD orbital: memórias não são desenhadas nesta interface (Slice 03)
     transcript: noop,
     setMemories: noop,
@@ -46,6 +49,17 @@ export function installBridge(pinia) {
     // no navegador o evento nunca vem: modo demonstração
     setTimeout(() => store.appMode || settings.load(), 400)
   }
+}
+
+/** A memória mudou de estado (Slice 08): avisa uma vez por mudança. */
+function memoryChanged(memory, state) {
+  const before = memory.setState(state)
+  if (before === state) return
+  const t = i18n.global.t
+  const title = t('settings.memory.title')
+  if (state === 'unavailable') useToast().notify({ type: 'warning', title, text: t('settings.memory.down'), duration: 8000 })
+  else if (state === 'rejected') useToast().notify({ type: 'error', title, text: t('settings.memory.rejectedNote'), duration: 10000 })
+  else if (state === 'ok' && ['unavailable', 'rejected', 'unsupported'].includes(before)) useToast().notify({ type: 'success', title, text: t('settings.memory.back') })
 }
 
 const py = () => window.pywebview.api
@@ -71,7 +85,11 @@ export const api = {
   audioDevices: () => (store.appMode ? py().audio_devices() : demo.audioDevices()),
   setAudio: (patch) => (store.appMode ? py().set_audio(patch) : demo.setAudio(patch)),
   micLevel: () => (store.appMode ? py().mic_level() : Promise.resolve(Math.random() * 0.4)),
-  clearConversation: () => (store.appMode ? py().clear_conversation() : demo.clearConversation())
+  clearConversation: () => (store.appMode ? py().clear_conversation() : demo.clearConversation()),
+  // Sofias Memory (Slice 08): a chave entra, nunca volta
+  memoryStatus: () => (store.appMode ? py().memory_status() : demo.memoryStatus()),
+  saveMemoryConnection: (url, key) => (store.appMode ? py().save_memory_connection(url, key) : demo.saveMemory(url, key)),
+  removeMemoryConnection: () => (store.appMode ? py().remove_memory_connection() : demo.removeMemory())
 }
 
 const wait = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms))
@@ -141,6 +159,23 @@ const demo = {
   clearConversation() {
     store.setHistory([])
     return wait(500, { ok: true, warning: '' })
+  },
+  // memória na demonstração: "ruim" é chave recusada; endereço com "fora" não responde
+  memory: { configured: false, url: '', key_saved: false, state: 'not_configured' },
+  memoryStatus: () => wait(50, { ...demo.memory }),
+  saveMemory(url, key) {
+    const u = String(url || '').trim()
+    if (!/^https:\/\/[^\s/?#@]+|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(u) || /[?#@]/.test(u))
+      return wait(300, { ok: false, reason: 'invalid_url', error: 'endereço inválido' })
+    if (!key && !demo.memory.key_saved) return wait(100, { ok: false, reason: 'invalid_key', error: 'informe a chave' })
+    if (key === 'ruim') return wait(900, { ok: false, reason: 'rejected', error: 'chave recusada' })
+    if (u.includes('fora')) return wait(1500, { ok: false, reason: 'unavailable', error: 'não respondeu' })
+    demo.memory = { configured: true, url: u.replace(/\/+$/, ''), key_saved: true, state: 'ok' }
+    return wait(900, { ok: true, warning: '', ...demo.memory })
+  },
+  removeMemory() {
+    demo.memory = { configured: false, url: '', key_saved: false, state: 'not_configured' }
+    return wait(300, { ok: true, ...demo.memory })
   },
   // sem Python não há áudio: devolve um WAV curto e silencioso
   sample: () => wait(900, { url: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=' }),

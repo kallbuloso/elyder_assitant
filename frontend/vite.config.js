@@ -37,6 +37,8 @@ export default defineConfig({
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 900 },
   test: {
     environment: 'jsdom',
-    include: ['tests/**/*.test.js']
+    include: ['tests/**/*.test.js'],
+    // componentes montados nos testes importam o CSS do Element Plus
+    server: { deps: { inline: ['element-plus'] } }
   }
 })

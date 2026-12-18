@@ -65,6 +65,11 @@ class HudBridge:
         """Aviso pontual (success | warning | error | info)."""
         self._call("notify", kind, text, title)
 
+    def memory_state(self, state: str) -> None:
+        """Estado da memória mudou (ok | unavailable | rejected | unsupported | not_configured).
+        A tela avisa uma vez por mudança e atualiza Configurações → Conexões."""
+        self._call("setMemoryState", state, sticky=True)
+
     def set_memories(self, items: list[MemoryItem]) -> None:
         angles: dict[str, int] = {}
         payload = []

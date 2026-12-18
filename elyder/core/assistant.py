@@ -11,12 +11,14 @@ import contextlib
 import logging
 from typing import Any
 
-from ..memory.conversation import ConversationStore
+from ..actions.remember_fact import offered_to_remember
+from ..memory.conversation import ConversationStore, new_id
+from ..memory.router import MemoryRouter
 from .action_loader import ActionRegistry
 from .audio import Microphone, Speaker
 from .contracts import (
     AssistantTranscript, AudioOut, Interrupted, ResumeHandle, ToolCall,
-    TurnComplete, UserTranscript, VoiceEvent, VoiceProvider,
+    TurnComplete, TurnInfo, UserTranscript, VoiceEvent, VoiceProvider,
 )
 from .prompt import build_system
 
@@ -44,10 +46,12 @@ class Assistant:
                  assistant_name: str = "Elyder", user_name: str = "", language: str = "pt-BR",
                  model: str = "", voice: str = "",
                  half_duplex: bool = True, mic_device: str = "", speaker_device: str = "") -> None:
-        self.provider, self.memory, self.hud = provider, memory, hud
+        self.provider, self.hud = provider, hud
+        # um objeto só para o Assistente e as ações: trocar a memória vale para os dois
+        self.memory = memory if isinstance(memory, MemoryRouter) else MemoryRouter(memory)
         self.conversation = conversation
         self.actions = actions if actions is not None else ActionRegistry.discover()
-        self._action_context = {"memory": memory, "hud": hud, "conversation": conversation}
+        self._action_context = {"memory": self.memory, "hud": hud, "conversation": conversation}
         self.assistant_name, self.user_name, self.language = assistant_name, user_name, language
         self.model, self.voice = model, voice
         self.half_duplex = half_duplex
@@ -64,6 +68,10 @@ class Assistant:
         self._new_turn = True
         self._turn_done = False
         self._turn = 0                       # id do turno: liga as mensagens da conversa
+        self._turn_id = ""                   # uuid do turno: vai para o arquivo e para a memória
+        self._wrote_turn = ""                # turno em que a memória já gravou (uma vez por turno)
+        self._pending = ("", "")             # (turno, fato) que pediu confirmação
+        self._offered = ""                   # turno em que o assistente ofereceu guardar algo
         self._via = ""                       # "voice" | "text": como o turno atual começou
         self._user_saved = self._asst_saved = True
         self._got_event = False
@@ -144,6 +152,12 @@ class Assistant:
                     await asyncio.to_thread(dev.switch, old)
                 return f"não deu para abrir o {label} {prefs[key]!r}: {e}"
         return ""
+
+    # ---- memória (Slice 08): troca na hora, sem reconectar ----
+    def set_memory(self, provider: Any) -> Any:
+        """De qualquer thread. Devolve o provider anterior. As ferramentas continuam as mesmas
+        e o prompt não muda: a disponibilidade da memória aparece só no resultado das ações."""
+        return self.memory.swap(provider)
 
     # ---- limpar conversa (Slice 06) ----
     def request_clear(self) -> concurrent.futures.Future[str]:
@@ -416,7 +430,7 @@ class Assistant:
                 self._set_state("thinking" if finished else "listening")
             case ToolCall() as call:
                 self._set_state("thinking")
-                result = await self.actions.run(call, self._action_context)
+                result = await self.actions.run(call, {**self._action_context, "turn": self._turn_info()})
                 await session.send_tool_result(call, result)
             case AudioOut(pcm):
                 self.speaker.write(pcm)
@@ -442,6 +456,22 @@ class Assistant:
                 self._new_turn = True
 
     # ---- turnos da conversa ----
+    def _turn_info(self) -> TurnInfo:
+        """O turno visto pelo app. Depois de TurnComplete/Interrupted não há turno do usuário
+        aberto: uma chamada ali não foi pedida por ele (ADR 0005, item 2)."""
+        open_turn = not self._new_turn and bool(self._turn_id)
+        turn_id = self._turn_id if open_turn else ""
+        pending_turn, pending = self._pending
+        return TurnInfo(
+            conversation_id=self.conversation.conversation_id, turn_id=turn_id,
+            user_text=self._user.strip() if open_turn else "", user_started=open_turn,
+            wrote=open_turn and self._wrote_turn == turn_id,
+            pending=pending if open_turn and pending_turn and pending_turn != turn_id else "",
+            offered=open_turn and bool(self._offered) and self._offered != turn_id,
+            on_written=lambda: setattr(self, "_wrote_turn", turn_id),
+            on_pending=lambda fact: setattr(self, "_pending", (turn_id, fact)),
+        )
+
     def _id(self, role: str) -> str:
         return f"t{self._turn}-{role}"
 
@@ -449,6 +479,11 @@ class Assistant:
         self._save_user()
         self._save_assistant()   # turno anterior interrompido sem TurnComplete
         self._turn += 1
+        if self._pending[0] and self._pending[0] != self._turn_id:
+            self._pending = ("", "")         # a confirmação vale só no turno seguinte
+        if self._offered and self._offered != self._turn_id:
+            self._offered = ""
+        self._turn_id = new_id()
         self._via = via
         self._user = self._asst = ""
         self._user_saved = self._asst_saved = False
@@ -457,12 +492,14 @@ class Assistant:
     def _save_user(self) -> None:
         if not self._user_saved and self._user.strip():
             self._user_saved = True
-            self.conversation.add("user", self._user, self._via)
+            self.conversation.add("user", self._user, self._via, self._turn_id)
 
     def _save_assistant(self) -> None:
         if not self._asst_saved and self._asst.strip():
             self._asst_saved = True
-            self.conversation.add("assistant", self._asst, self._via)
+            if offered_to_remember(self._asst):
+                self._offered = self._turn_id   # o "sim" do próximo turno confirma a oferta
+            self.conversation.add("assistant", self._asst, self._via, self._turn_id)
             self.hud.chat(self._id("assistant"), "assistant", self._asst.strip(), True, self._via)
 
     # ---- nível de áudio e fim da fala ----

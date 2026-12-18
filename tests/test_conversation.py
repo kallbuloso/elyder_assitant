@@ -169,9 +169,59 @@ def test_old_turns_without_via_still_load(tmp_path):
     p.write_text('{"version": 1, "resume_handle": "", "turns": ['
                  '{"role": "user", "text": "oi", "ts": "2026-12-13T10:00:00"}]}', encoding="utf-8")
     store = ConversationStore(p)
-    assert store.turns() == [{"role": "user", "text": "oi", "ts": "2026-12-13T10:00:00"}]
+    t = store.turns()[0]
+    assert {k: t[k] for k in ("role", "text", "ts")} == {"role": "user", "text": "oi", "ts": "2026-12-13T10:00:00"}
+    assert "via" not in t
     store.add("assistant", "olá", "voice")
     assert ConversationStore(p).turns()[1]["via"] == "voice"
+
+
+def test_old_format_gets_stable_ids_on_open(tmp_path):
+    """ADR 0005, item 9: o formato 1 ganha conversation_id e ids já na abertura, e eles
+    não mudam entre aberturas (o Sofias Memory guarda esses ids)."""
+    import json
+    import uuid
+    p = tmp_path / "c.json"
+    p.write_text('{"version": 1, "resume_handle": "h", "turns": ['
+                 '{"role": "user", "text": "oi"}, {"role": "assistant", "text": "olá"}]}', encoding="utf-8")
+    first = ConversationStore(p)
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    assert raw["version"] == 2 and raw["resume_handle"] == "h"
+    assert raw["conversation_id"] == first.conversation_id
+    uuid.UUID(first.conversation_id)
+    again = ConversationStore(p)
+    assert again.conversation_id == first.conversation_id
+    assert [t["id"] for t in again.turns()] == [t["id"] for t in first.turns()]
+    assert all(t["turn_id"] == t["id"] for t in again.turns())   # sem par conhecido no formato 1
+
+
+def test_new_file_keeps_id_and_clear_starts_another_conversation(tmp_path):
+    p = tmp_path / "c.json"
+    store = ConversationStore(p)
+    cid = store.conversation_id
+    assert p.exists() and ConversationStore(p).conversation_id == cid
+    turn = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+    store.add("user", "oi", "text", turn)
+    store.add("assistant", "olá", "text", turn)
+    assert [t["turn_id"] for t in store.turns()] == [turn, turn]
+    assert len({t["id"] for t in store.turns()}) == 2
+    store.clear()
+    assert store.conversation_id != cid and ConversationStore(p).conversation_id == store.conversation_id
+
+
+def test_corrupted_file_is_not_overwritten_just_by_opening(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text("{não é json", encoding="utf-8")
+    ConversationStore(p)
+    assert p.read_text(encoding="utf-8") == "{não é json"
+
+
+def test_user_and_assistant_share_the_turn_id(monkeypatch, tmp_path):
+    session = FakeSession([UserTranscript("oi", True), AssistantTranscript("olá", True), TurnComplete()])
+    a, _ = _assistant(monkeypatch, FakeProvider(session), store := ConversationStore(tmp_path / "c.json"))
+    _run(a)
+    user, asst = store.turns()
+    assert user["turn_id"] == asst["turn_id"] and user["id"] != asst["id"]
 
 
 def test_dev_flags_come_from_environment_not_env_file(monkeypatch, tmp_path):

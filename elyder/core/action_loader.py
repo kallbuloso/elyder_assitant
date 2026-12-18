@@ -11,10 +11,14 @@ modelo, sem mexer no orquestrador:
     }
 
 O handler recebe `parameters` e, além disso, só o contexto que declarar na assinatura
-(`memory`, `hud`, `conversation`). Pode devolver dict ou texto.
+(`memory`, `hud`, `conversation`, `turn`). Pode devolver dict ou texto.
 
 Arquivo com erro de import, `TOOL` inválido ou nome repetido é registrado no log e
 ignorado: nunca derruba a inicialização nem impede as outras ações de carregar.
+
+Erros (ADR 0005, item 6): o que volta ao modelo vai para um terceiro (o Gemini). Por isso
+uma exceção nunca chega lá como texto: o modelo recebe só um código e uma frase segura. Quem
+quiser dar um motivo ao modelo levanta `ActionError(code, message)`, com texto escrito por nós.
 """
 
 from __future__ import annotations
@@ -35,8 +39,16 @@ from .contracts import ToolCall, ToolSpec
 log = logging.getLogger("elyder.actions")
 
 ACTIONS_DIR = Path(__file__).resolve().parents[1] / "actions"
-CONTEXT_KEYS = ("memory", "hud", "conversation")
+CONTEXT_KEYS = ("memory", "hud", "conversation", "turn")
 _NAME = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
+
+
+class ActionError(Exception):
+    """Falha com motivo seguro para o modelo: `message` é texto nosso, nunca de terceiros."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code, self.message = code, message
 
 
 @dataclass(frozen=True)
@@ -113,7 +125,7 @@ class ActionRegistry:
     async def run(self, call: ToolCall, context: dict[str, Any]) -> dict[str, Any]:
         action = self._actions.get(call.name)
         if action is None:
-            return {"error": f"ferramenta desconhecida: {call.name}"}
+            return {"error": "unknown_tool", "message": f"ferramenta desconhecida: {call.name}"}
         wanted = inspect.signature(action.handler).parameters
         kwargs = {k: v for k, v in context.items() if k in CONTEXT_KEYS and k in wanted}
         try:
@@ -121,7 +133,10 @@ class ActionRegistry:
                 result = await action.handler(dict(call.args), **kwargs)
             else:   # em thread: uma ação lenta (rede, disco) não trava o áudio
                 result = await asyncio.to_thread(action.handler, dict(call.args), **kwargs)
-        except Exception as e:
-            log.exception("ação %s falhou", call.name)
-            return {"error": f"{call.name} falhou: {type(e).__name__}: {e}"}
+        except ActionError as e:
+            log.warning("ação %s recusou: %s", call.name, e.code)
+            return {"error": e.code, "message": e.message}
+        except Exception:
+            log.exception("ação %s falhou", call.name)   # o detalhe fica só no log
+            return {"error": "action_failed", "message": f"{call.name} falhou"}
         return result if isinstance(result, dict) else {"result": str(result)}

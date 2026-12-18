@@ -69,5 +69,27 @@ def test_async_handler_text_result_and_errors(tmp_path):
     '''})
     run = lambda name, args: asyncio.run(reg.run(ToolCall("1", name, args), {}))  # noqa: E731
     assert run("hello", {"nome": "Ana"}) == {"result": "oi Ana"}
-    assert "ValueError" in run("boom", {})["error"]
-    assert run("nao_existe", {}) == {"error": "ferramenta desconhecida: nao_existe"}
+    assert run("boom", {}) == {"error": "action_failed", "message": "boom falhou"}
+    assert run("nao_existe", {})["error"] == "unknown_tool"
+
+
+def test_exception_text_never_reaches_the_model(tmp_path, caplog):
+    """ADR 0005, item 6: o texto da exceção (endereço, resposta do servidor) fica só no log."""
+    reg = _write(tmp_path, {"leak.py": '''
+        from elyder.core.action_loader import ActionError
+        def leak(parameters):
+            raise RuntimeError("https://mem.interno:8443 respondeu: segredo-do-servidor")
+        def safe(parameters):
+            raise ActionError("unavailable", "memória indisponível agora")
+        TOOL = {"name": "leak", "description": "d", "handler": leak}
+    ''', "safe.py": '''
+        from elyder.core.action_loader import ActionError
+        def safe(parameters):
+            raise ActionError("unavailable", "memória indisponível agora")
+        TOOL = {"name": "safe", "description": "d", "handler": safe}
+    '''})
+    out = asyncio.run(reg.run(ToolCall("1", "leak", {}), {}))
+    assert "segredo" not in str(out) and "mem.interno" not in str(out) and "RuntimeError" not in str(out)
+    assert "segredo-do-servidor" in caplog.text
+    assert asyncio.run(reg.run(ToolCall("1", "safe", {}), {})) == {
+        "error": "unavailable", "message": "memória indisponível agora"}

@@ -67,9 +67,19 @@ export default {
       cancel: 'Cancel',
       cleared: 'Conversation cleared. The assistant started fresh.'
     },
-    tabs: { theme: 'Theme', language: 'Language', audio: 'Audio', identity: 'Identity', voice: 'Voice', model: 'Model', conversation: 'Conversation', key: 'Key' },
-    pages: { global: 'Global', assistant: 'Assistant' },
-    pageSub: { global: 'Applies to the whole app.', assistant: 'Only for the assistant.' },
+    tabs: {
+      theme: 'Theme',
+      language: 'Language',
+      audio: 'Audio',
+      identity: 'Identity',
+      voice: 'Voice',
+      model: 'Model',
+      conversation: 'Conversation',
+      key: 'Key',
+      memory: 'Sofias Memory'
+    },
+    pages: { global: 'Global', assistant: 'Assistant', connections: 'Connections' },
+    pageSub: { global: 'Applies to the whole app.', assistant: 'Only for the assistant.', connections: 'Services the app uses. Each one tests and saves right away.' },
     title: 'Settings',
     open: 'Open settings',
     close: 'Close',
@@ -79,6 +89,43 @@ export default {
       stay: 'Keep editing',
       discard: 'Discard',
       apply: 'Apply'
+    },
+    memory: {
+      title: 'Sofias Memory',
+      sub: "The assistant's long-term memory. Only the facts you ask it to remember and the search questions leave this computer.",
+      url: 'Address',
+      urlPlaceholder: 'https://memory.example.com',
+      urlHint: 'Use https://. http:// only works for localhost.',
+      key: 'Key (X-API-Key)',
+      keyPlaceholder: 'Paste the key here',
+      keyKeep: 'Key saved in the Vault. Leave empty to keep it.',
+      testSave: 'Test and save',
+      testing: 'Testing…',
+      saved: 'Sofias Memory connected. The assistant is already using it.',
+      remove: 'Remove connection',
+      removeTitle: 'Remove the connection?',
+      removeText: 'The key leaves the Windows Vault and the assistant has no memory. Your memories stay in Sofias Memory.',
+      removeConfirm: 'Remove',
+      removed: 'Connection removed. The assistant has no memory now.',
+      cancel: 'Cancel',
+      state: {
+        ok: 'Connected',
+        unavailable: 'Offline',
+        rejected: 'Key rejected',
+        unsupported: 'Unsupported version',
+        not_configured: 'Not configured'
+      },
+      down: 'Memory is unavailable. The assistant keeps talking without it.',
+      back: 'Memory is back.',
+      rejectedNote: 'Sofias Memory rejected the key. Change it in Settings → Connections.',
+      reason: {
+        invalid_url: 'Invalid address: use https:// (http:// only on localhost), with no user, password or parameters.',
+        redirected: 'The server tried to redirect. Enter the final Sofias Memory address.',
+        unavailable: 'Sofias Memory did not answer. Check the address and whether the server is up.',
+        rejected: 'Sofias Memory rejected the key.',
+        unsupported: 'This server does not offer Cognitive Memory v1.',
+        invalid_key: 'Enter the Sofias Memory key (no spaces).'
+      }
     },
     key: {
       title: 'Gemini API key',
