@@ -27,6 +27,7 @@ export function installBridge(pinia) {
     setConnection: (state, detail) => store.setConnection(state, detail),
     notify: (type, text, title) => useToast().notify({ type, text, title }),
     setMemoryState: (state) => memoryChanged(useMemoryStore(pinia), state),
+    setConversationSync: (status) => useMemoryStore(pinia).setConversation(status),
     // HUD orbital: memórias não são desenhadas nesta interface (Slice 03)
     transcript: noop,
     setMemories: noop,
@@ -89,7 +90,10 @@ export const api = {
   // Sofias Memory (Slice 08): a chave entra, nunca volta
   memoryStatus: () => (store.appMode ? py().memory_status() : demo.memoryStatus()),
   saveMemoryConnection: (url, key) => (store.appMode ? py().save_memory_connection(url, key) : demo.saveMemory(url, key)),
-  removeMemoryConnection: () => (store.appMode ? py().remove_memory_connection() : demo.removeMemory())
+  removeMemoryConnection: () => (store.appMode ? py().remove_memory_connection() : demo.removeMemory()),
+  // conversa no Sofias Memory (Slice 09)
+  setConversationSync: (on) => (store.appMode ? py().set_conversation_sync(on) : demo.setConversation(on)),
+  deleteServerConversations: () => (store.appMode ? py().delete_server_conversations() : demo.deleteConversations())
 }
 
 const wait = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms))
@@ -162,7 +166,20 @@ const demo = {
   },
   // memória na demonstração: "ruim" é chave recusada; endereço com "fora" não responde
   memory: { configured: false, url: '', key_saved: false, state: 'not_configured' },
-  memoryStatus: () => wait(50, { ...demo.memory }),
+  conversation: { enabled: false, available: false, checked: false, supported: false, can_delete: false, pending: 0, paused: '' },
+  memoryStatus: () => wait(50, { ...demo.memory, conversation: { ...demo.conversation } }),
+  // conversa na demonstração: endereço com "antigo" não tem o contrato de Sessions
+  setConversation(on) {
+    if (!demo.memory.configured) return wait(100, { ok: false, reason: 'not_configured', ...demo.conversation })
+    if (on && demo.memory.url.includes('antigo')) return wait(600, { ok: false, reason: 'unsupported', ...demo.conversation })
+    demo.conversation = { ...demo.conversation, enabled: on, pending: on ? 3 : 0 }
+    if (on) setTimeout(() => useMemoryStore().setConversation({ pending: 0 }), 1500)
+    return wait(600, { ok: true, ...demo.conversation })
+  },
+  deleteConversations() {
+    demo.conversation = { ...demo.conversation, enabled: false, pending: 0 }
+    return wait(900, { ok: true, deleted: 2, failed: 0, ...demo.conversation })
+  },
   saveMemory(url, key) {
     const u = String(url || '').trim()
     if (!/^https:\/\/[^\s/?#@]+|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(u) || /[?#@]/.test(u))
@@ -171,11 +188,14 @@ const demo = {
     if (key === 'ruim') return wait(900, { ok: false, reason: 'rejected', error: 'chave recusada' })
     if (u.includes('fora')) return wait(1500, { ok: false, reason: 'unavailable', error: 'não respondeu' })
     demo.memory = { configured: true, url: u.replace(/\/+$/, ''), key_saved: true, state: 'ok' }
-    return wait(900, { ok: true, warning: '', ...demo.memory })
+    const contract = !u.includes('antigo')
+    demo.conversation = { ...demo.conversation, available: true, checked: true, supported: contract, can_delete: contract }
+    return wait(900, { ok: true, warning: '', ...demo.memory, conversation: { ...demo.conversation } })
   },
   removeMemory() {
     demo.memory = { configured: false, url: '', key_saved: false, state: 'not_configured' }
-    return wait(300, { ok: true, ...demo.memory })
+    demo.conversation = { ...demo.conversation, available: false, checked: false, supported: false, can_delete: false }
+    return wait(300, { ok: true, ...demo.memory, conversation: { ...demo.conversation } })
   },
   // sem Python não há áudio: devolve um WAV curto e silencioso
   sample: () => wait(900, { url: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=' }),

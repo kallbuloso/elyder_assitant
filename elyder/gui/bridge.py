@@ -70,6 +70,10 @@ class HudBridge:
         A tela avisa uma vez por mudança e atualiza Configurações → Conexões."""
         self._call("setMemoryState", state, sticky=True)
 
+    def conversation_sync(self, status: dict) -> None:
+        """Conversa no Sofias Memory (Slice 09): ligada, mensagens aguardando envio, pausa."""
+        self._call("setConversationSync", status, sticky=True)
+
     def set_memories(self, items: list[MemoryItem]) -> None:
         angles: dict[str, int] = {}
         payload = []

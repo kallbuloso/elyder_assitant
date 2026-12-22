@@ -126,3 +126,12 @@ def test_request_stop_ends_run(monkeypatch, tmp_path, memories):
 def test_missing_memories_file_starts_empty(tmp_path):
     mem = FakeMemory(tmp_path / "nao-existe.json")
     assert mem.all() == [] and mem.search("app") == []
+
+
+def test_log_line_never_has_what_was_said():
+    from elyder.core.contracts import AssistantTranscript, ToolCall, TurnComplete, UserTranscript
+    lines = [app_mod._event_summary(e) for e in (
+        UserTranscript("segredo", True), AssistantTranscript("segredo"),
+        ToolCall("1", "remember_fact", {"fact": "segredo"}), TurnComplete())]
+    assert "segredo" not in " ".join(lines)
+    assert lines[0] == "UserTranscript(7 caracteres, fim)" and lines[2] == "ToolCall(remember_fact)"

@@ -58,8 +58,8 @@ export default {
       halfDuplexHint: 'Keeps it from hearing its own voice through the speakers. With headphones, turn it off to interrupt by speaking.'
     },
     conversation: {
-      title: 'Conversation',
-      sub: 'Deletes the messages and starts fresh. Memories are not deleted.',
+      title: 'Conversation on this computer',
+      sub: 'Clearing deletes the messages here and starts fresh. Memories are not deleted and, if the conversation is on the server, it stays archived there.',
       clear: 'Clear conversation',
       confirmTitle: 'Clear the conversation?',
       confirmText: 'Messages disappear from the screen and the assistant starts fresh, without remembering this conversation. Memories are not deleted.',
@@ -92,7 +92,7 @@ export default {
     },
     memory: {
       title: 'Sofias Memory',
-      sub: "The assistant's long-term memory. Only the facts you ask it to remember and the search questions leave this computer.",
+      sub: "The assistant's long-term memory. The facts you ask it to remember, the search questions and, if you turn it on in Assistant → Conversation, the conversation text leave this computer.",
       url: 'Address',
       urlPlaceholder: 'https://memory.example.com',
       urlHint: 'Use https://. http:// only works for localhost.',
@@ -125,6 +125,35 @@ export default {
         rejected: 'Sofias Memory rejected the key.',
         unsupported: 'This server does not offer Cognitive Memory v1.',
         invalid_key: 'Enter the Sofias Memory key (no spaces).'
+      }
+    },
+    conversationSync: {
+      title: 'Conversation in Sofias Memory',
+      switch: 'Keep the conversation in Sofias Memory',
+      hint: "The text of what is said (yours and the assistant's) goes to the server, and the conversation comes back from it if this computer loses the file. Audio never leaves.",
+      needConnection: 'To use this, first set up the Sofias Memory connection.',
+      openConnections: 'Open Connections',
+      enableTitle: 'Keep the conversation on the server?',
+      enableText:
+        'The text of the current conversation and of the next messages goes to Sofias Memory. Turning it off later archives the conversation there; to delete it, use "Delete conversations from the server".',
+      enableConfirm: 'Turn on',
+      enabled: 'The conversation is being kept in Sofias Memory.',
+      disabled: 'Sending is off. What was already sent stays in Sofias Memory, archived.',
+      pending: 'No messages waiting to be sent. | 1 message waiting to be sent. | {n} messages waiting to be sent.',
+      synced: 'Everything sent.',
+      archivedPaused: 'The conversation was archived in Sofias Memory outside Elyder. Sending is paused: turn it off and on again to resume.',
+      delete: 'Delete conversations from the server',
+      deleteTitle: 'Delete the conversations from the server?',
+      deleteText:
+        "All of Elyder's conversations in Sofias Memory, archived ones included, are deleted forever. This can't be undone. The conversation on this computer stays, and sending is turned off.",
+      deleteConfirm: 'Delete forever',
+      deleted: 'Conversations deleted from the server: {n}. Sending is off.',
+      deletePartial: "Deleted: {deleted}. Couldn't delete {failed}; try again.",
+      reason: {
+        not_configured: 'Set up the Sofias Memory connection first.',
+        unsupported: "This Sofias Memory doesn't offer the Sessions contract. Update the server to keep the conversation.",
+        unavailable: "Sofias Memory didn't respond. Try again when it's back.",
+        rejected: 'Sofias Memory rejected the key.'
       }
     },
     key: {

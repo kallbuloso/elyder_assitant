@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import uuid
 from datetime import datetime
 
 from elyder.core import assistant as app_mod
@@ -186,7 +187,7 @@ def test_old_format_gets_stable_ids_on_open(tmp_path):
                  '{"role": "user", "text": "oi"}, {"role": "assistant", "text": "olá"}]}', encoding="utf-8")
     first = ConversationStore(p)
     raw = json.loads(p.read_text(encoding="utf-8"))
-    assert raw["version"] == 2 and raw["resume_handle"] == "h"
+    assert raw["version"] == 3 and raw["resume_handle"] == "h"
     assert raw["conversation_id"] == first.conversation_id
     uuid.UUID(first.conversation_id)
     again = ConversationStore(p)
@@ -282,3 +283,88 @@ def _wait_for(cond, timeout=2.0):
     while not cond() and time.monotonic() < end:
         time.sleep(0.02)
     assert cond()
+
+
+# ---------- Slice 09: cópia e fila de envio (ADR 0006) ----------
+
+def test_v2_file_becomes_v3_with_everything_unsynced(tmp_path):
+    import json
+    p = tmp_path / "c.json"
+    conv, m1, m2 = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    p.write_text(json.dumps({"version": 2, "conversation_id": conv, "resume_handle": "", "turns": [
+        {"role": "user", "text": "oi", "id": m1, "turn_id": m1},
+        {"role": "assistant", "text": "olá", "id": m2, "turn_id": m1}]}), encoding="utf-8")
+    store = ConversationStore(p)
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    assert raw["version"] == 3 and raw["session_uuid"] == "" and raw["pending_archives"] == []
+    assert [t["id"] for t in store.unsynced()] == [m1, m2]
+    assert all("synced" not in t for t in store.turns())   # a marca não vai para a tela
+
+
+def test_marked_synced_survives_reopen_and_ignores_other_conversation(tmp_path):
+    p = tmp_path / "c.json"
+    store = ConversationStore(p)
+    store.add("user", "oi")
+    store.add("assistant", "olá")
+    first, second = (t["id"] for t in store.turns())
+    store.mark_synced("outra-conversa", [first])          # a conversa foi limpa no meio do envio
+    assert len(store.unsynced()) == 2
+    store.mark_synced(store.conversation_id, [first])
+    again = ConversationStore(p)
+    assert [t["id"] for t in again.unsynced()] == [second]
+
+
+def test_add_notifies_listener(tmp_path):
+    calls = []
+    store = ConversationStore(tmp_path / "c.json", on_add=lambda: calls.append(1))
+    store.add("user", "oi")
+    store.add("user", "   ")   # vazio não salva nem avisa
+    assert calls == [1]
+
+
+def test_server_wins_and_local_unsynced_stays_at_the_end(tmp_path):
+    store = ConversationStore(tmp_path / "c.json")
+    store.add("user", "local antiga")
+    store.add("user", "local nova")
+    old, new = (t["id"] for t in store.turns())
+    store.mark_synced(store.conversation_id, [old])
+    sid = str(uuid.uuid4())
+    server = [{"role": "user", "text": "do servidor", "ts": "", "id": str(uuid.uuid4()), "turn_id": ""},
+              {"role": "user", "text": "local antiga (servidor)", "ts": "", "id": old, "turn_id": old}]
+    assert store.replace_from_server(store.conversation_id, sid, server, expected=store.conversation_id) is True
+    assert [t["text"] for t in store.turns()] == ["do servidor", "local antiga (servidor)", "local nova"]
+    assert [t["id"] for t in store.unsynced()] == [new] and store.session_uuid == sid
+    assert store.replace_from_server(store.conversation_id, sid, server, expected=store.conversation_id) is False   # nada mudou
+
+
+def test_restore_of_other_conversation_drops_local_and_handle(tmp_path):
+    store = ConversationStore(tmp_path / "c.json")
+    store.set_resume_handle("h")
+    conv, sid, mid = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    store.replace_from_server(conv, sid, [{"role": "user", "text": "voltei", "ts": "", "id": mid, "turn_id": mid}],
+                              expected=store.conversation_id)
+    again = ConversationStore(tmp_path / "c.json")
+    assert again.conversation_id == conv and again.session_uuid == sid and again.resume_handle is None
+    assert [t["text"] for t in again.turns()] == ["voltei"] and again.unsynced() == []
+
+
+def test_clear_queues_archive_of_old_session(tmp_path):
+    store = ConversationStore(tmp_path / "c.json")
+    store.add("user", "oi")
+    sid = str(uuid.uuid4())
+    store.set_session(store.conversation_id, sid)
+    store.clear()
+    again = ConversationStore(tmp_path / "c.json")
+    assert again.pending_archives() == [sid] and again.session_uuid == ""
+    again.unqueue_archive(sid)
+    assert ConversationStore(tmp_path / "c.json").pending_archives() == []
+
+
+def test_forget_server_marks_everything_unsynced(tmp_path):
+    store = ConversationStore(tmp_path / "c.json")
+    store.add("user", "oi")
+    store.set_session(store.conversation_id, str(uuid.uuid4()))
+    store.mark_synced(store.conversation_id, [store.turns()[0]["id"]])
+    store.archive_current()
+    store.forget_server()
+    assert store.session_uuid == "" and store.pending_archives() == [] and len(store.unsynced()) == 1

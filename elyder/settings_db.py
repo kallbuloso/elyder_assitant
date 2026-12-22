@@ -38,6 +38,7 @@ DEFAULTS: dict[str, str] = {
     "speaker_device": "",
     "half_duplex": "1",      # "1": microfone mudo enquanto o assistente fala
     "memory_url": "",        # Sofias Memory (Slice 08); "" = sem memória. A chave fica no Cofre
+    "memory_conversation": "0",   # "1": a conversa sobe como Session (Slice 09, ADR 0006)
 }
 
 
@@ -47,7 +48,7 @@ def validate(patch: dict[str, Any]) -> dict[str, str]:
     for key, value in patch.items():
         if key not in DEFAULTS:
             raise ValueError(f"configuração desconhecida: {key}")
-        if key == "half_duplex" and isinstance(value, bool):
+        if key in ("half_duplex", "memory_conversation") and isinstance(value, bool):
             value = "1" if value else "0"
         if not isinstance(value, str):
             raise ValueError(f"{key}: esperava texto")
@@ -67,8 +68,8 @@ def validate(patch: dict[str, Any]) -> dict[str, str]:
             raise ValueError("escolha um modelo")
         if key in ("mic_device", "speaker_device") and ("\n" in value or len(value) > DEVICE_MAX):
             raise ValueError(f"{key}: nome de aparelho inválido")
-        if key == "half_duplex" and value not in ("0", "1"):
-            raise ValueError("half_duplex: use 0 ou 1")
+        if key in ("half_duplex", "memory_conversation") and value not in ("0", "1"):
+            raise ValueError(f"{key}: use 0 ou 1")
         if key == "memory_url" and value:
             from .memory.sofias import SofiasError, validate_url
             try:

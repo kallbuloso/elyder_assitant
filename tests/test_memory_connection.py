@@ -126,5 +126,21 @@ def test_api_never_returns_the_key(tmp_path):
     out = api.save_memory_connection(URL, KEY)
     status = api.memory_status()
     assert out["ok"] and KEY not in json.dumps(out) and KEY not in json.dumps(status)
-    assert status == {"configured": True, "url": URL, "key_saved": True, "state": "ok"}
+    assert {k: v for k, v in status.items() if k != "conversation"} == {
+        "configured": True, "url": URL, "key_saved": True, "state": "ok"}
+    assert status["conversation"]["enabled"] is False   # sem SessionSync nesta janela
     assert api.remove_memory_connection()["ok"] and api.memory_status()["state"] == "not_configured"
+
+
+def test_memory_keys_do_not_go_through_apply(tmp_path):
+    api = Api(Runtime(None), hud=None)
+    for patch in ({"memory_conversation": "1"}, {"memory_url": "https://m.exemplo.com"}):
+        r = api.apply(patch)
+        assert not r["ok"] and "memória" in r["error"]
+
+
+def test_settings_accept_conversation_switch_only_as_0_or_1():
+    from elyder.settings_db import validate
+    assert validate({"memory_conversation": True}) == {"memory_conversation": "1"}
+    with pytest.raises(ValueError):
+        validate({"memory_conversation": "sim"})

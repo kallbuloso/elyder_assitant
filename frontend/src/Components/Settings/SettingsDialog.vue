@@ -219,7 +219,10 @@ const onTabKey = (e) => {
               {{ t('settings.offline') }}
             </p>
           </template>
-          <ClearConversation v-else-if="tab === 'conversation'" />
+          <template v-else-if="tab === 'conversation'">
+            <ClearConversation />
+            <ConversationSync @navigate="go" />
+          </template>
           <KeyPanel v-else-if="tab === 'key'" />
           <MemorySettings v-else-if="tab === 'memory'" />
         </div>

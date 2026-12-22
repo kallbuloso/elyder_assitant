@@ -58,8 +58,8 @@ export default {
       halfDuplexHint: 'Evita que ele ouça a própria voz nos alto-falantes. Com fone, desligue para poder interromper falando.'
     },
     conversation: {
-      title: 'Conversa',
-      sub: 'Apaga as mensagens e começa do zero. As memórias não são apagadas.',
+      title: 'Conversa neste computador',
+      sub: 'Limpar apaga as mensagens daqui e começa do zero. As memórias não são apagadas e, se a conversa estiver no servidor, lá ela fica arquivada.',
       clear: 'Limpar conversa',
       confirmTitle: 'Limpar a conversa?',
       confirmText: 'As mensagens somem da tela e o assistente começa do zero, sem lembrar desta conversa. As memórias não são apagadas.',
@@ -92,7 +92,7 @@ export default {
     },
     memory: {
       title: 'Sofias Memory',
-      sub: 'A memória de longo prazo do assistente. Só saem do computador os fatos que você pedir para lembrar e as perguntas de busca.',
+      sub: 'A memória de longo prazo do assistente. Saem do computador os fatos que você pedir para lembrar, as perguntas de busca e, se você ligar em Assistente → Conversa, o texto da conversa.',
       url: 'Endereço',
       urlPlaceholder: 'https://memoria.exemplo.com',
       urlHint: 'Use https://. http:// só vale para localhost.',
@@ -125,6 +125,35 @@ export default {
         rejected: 'A chave foi recusada pelo Sofias Memory.',
         unsupported: 'Este servidor não oferece a Cognitive Memory v1.',
         invalid_key: 'Informe a chave do Sofias Memory (sem espaços).'
+      }
+    },
+    conversationSync: {
+      title: 'Conversa no Sofias Memory',
+      switch: 'Guardar a conversa no Sofias Memory',
+      hint: 'O texto das falas (suas e do assistente) vai para o servidor e a conversa volta de lá se este computador perder o arquivo. Áudio nunca sai.',
+      needConnection: 'Para usar, configure antes a conexão com o Sofias Memory.',
+      openConnections: 'Abrir Conexões',
+      enableTitle: 'Guardar a conversa no servidor?',
+      enableText:
+        'O texto da conversa atual e das próximas mensagens vai para o Sofias Memory. Desligar depois arquiva a conversa lá; para apagar, use "Apagar conversas do servidor".',
+      enableConfirm: 'Ligar',
+      enabled: 'A conversa está sendo guardada no Sofias Memory.',
+      disabled: 'Envio desligado. O que já subiu continua no Sofias Memory, arquivado.',
+      pending: 'Nenhuma mensagem aguardando envio. | 1 mensagem aguardando envio. | {n} mensagens aguardando envio.',
+      synced: 'Tudo enviado.',
+      archivedPaused: 'A conversa foi arquivada no Sofias Memory por fora do Elyder. Envio pausado: desligue e ligue de novo para retomar.',
+      delete: 'Apagar conversas do servidor',
+      deleteTitle: 'Apagar as conversas do servidor?',
+      deleteText:
+        'Todas as conversas do Elyder no Sofias Memory, inclusive as arquivadas, são apagadas para sempre. Não dá para desfazer. A conversa neste computador continua, e o envio fica desligado.',
+      deleteConfirm: 'Apagar para sempre',
+      deleted: 'Conversas apagadas do servidor: {n}. O envio está desligado.',
+      deletePartial: 'Apagadas: {deleted}. Não deu para apagar {failed}; tente de novo.',
+      reason: {
+        not_configured: 'Configure a conexão com o Sofias Memory primeiro.',
+        unsupported: 'Este Sofias Memory não oferece o contrato de Sessions. Atualize o servidor para guardar a conversa.',
+        unavailable: 'O Sofias Memory não respondeu. Tente de novo quando ele voltar.',
+        rejected: 'O Sofias Memory recusou a chave.'
       }
     },
     key: {

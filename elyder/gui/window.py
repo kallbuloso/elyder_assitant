@@ -21,6 +21,7 @@ from ..providers.gemini_live import native_voice_error
 from ..api_key import check_key, clean_key, redact
 from ..core.audio import find_device, list_devices
 from ..memory.connection import MemoryConnection
+from ..memory.session_sync import SessionSync
 from ..settings_db import AUDIO_KEYS, SettingsDB, validate
 from .bridge import HudBridge
 
@@ -41,6 +42,7 @@ npm run build</pre><p style="color:#a7b6b8">Depois abra o Elyder de novo.</p></d
 
 
 INSTANT = {"theme"}   # vale na hora e é salvo direto; o resto passa por apply()
+MEMORY_KEYS = {"memory_url", "memory_conversation"}   # só pelas ações próprias, nunca por apply()
 NO_KEY = "sem a chave da API, não dá para buscar vozes e modelos"
 
 Factory = Callable[[str], tuple[Assistant, GeminiCatalog]]
@@ -84,9 +86,10 @@ class Api:
 
     def __init__(self, runtime: Runtime, hud: HudBridge, *, settings: Settings | None = None,
                  db: SettingsDB | None = None, vault: Any = None, check: Callable[[str], str] = check_key,
-                 memory: MemoryConnection | None = None) -> None:
+                 memory: MemoryConnection | None = None, sync: SessionSync | None = None) -> None:
         self._runtime, self._hud = runtime, hud
         self._memory = memory
+        self._sync = sync
         self._loaded = False
         self._db, self._vault, self._check = db, vault, check
         self._prefs = settings.prefs() if settings else {}
@@ -135,8 +138,8 @@ class Api:
     def apply(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Reconecta com a configuração nova; só salva se a sessão nova abrir."""
         try:
-            if set(patch or {}) & (INSTANT | set(AUDIO_KEYS)):
-                raise ValueError("tema e áudio não passam por apply()")
+            if set(patch or {}) & (INSTANT | set(AUDIO_KEYS) | MEMORY_KEYS):
+                raise ValueError("tema, áudio e memória não passam por apply()")
             clean = validate(patch)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -248,18 +251,37 @@ class Api:
     def memory_status(self) -> dict[str, Any]:
         if self._memory is None:
             return {"configured": False, "url": "", "key_saved": False, "state": "not_configured"}
-        return self._memory.status()
+        return {**self._memory.status(), "conversation": self._conversation_status()}
 
     def save_memory_connection(self, url: Any, key: Any = None) -> dict[str, Any]:
         """Testa e grava. Nunca devolve a chave; o erro é sempre texto nosso."""
         if self._memory is None:
             return {"ok": False, "error": "memória indisponível nesta janela"}
-        return self._memory.save(url, key)
+        r = self._memory.save(url, key)
+        if r.get("ok") and self._sync:
+            self._sync.kick()   # conexão nova: a conversa confere o contrato e envia a fila
+        return {**r, "conversation": self._conversation_status()}
 
     def remove_memory_connection(self) -> dict[str, Any]:
         if self._memory is None:
             return {"ok": True}
-        return self._memory.remove()
+        return {**self._memory.remove(), "conversation": self._conversation_status()}
+
+    # ---- conversa no Sofias Memory (Slice 09) ----
+    def _conversation_status(self) -> dict[str, Any]:
+        return self._sync.status() if self._sync else {"enabled": False, "available": False, "checked": False,
+                                                        "supported": False, "can_delete": False, "pending": 0,
+                                                        "paused": ""}
+
+    def set_conversation_sync(self, on: Any) -> dict[str, Any]:
+        if self._sync is None:
+            return {"ok": False, "reason": "not_configured"}
+        return self._sync.enable() if on is True else self._sync.disable()
+
+    def delete_server_conversations(self) -> dict[str, Any]:
+        if self._sync is None:
+            return {"ok": False, "reason": "not_configured"}
+        return self._sync.delete_all()
 
     def models(self) -> dict[str, Any]:
         return self._catalog_call(lambda c: c.models())
@@ -294,7 +316,7 @@ class Api:
 
 
 def run(settings: Settings, factory: Factory, hud: HudBridge, *, db: SettingsDB, vault: Any,
-        memory: MemoryConnection | None = None) -> None:
+        memory: MemoryConnection | None = None, sync: SessionSync | None = None) -> None:
     """Abre a janela e bloqueia até ela fechar. Com chave, o assistente começa junto;
     sem chave, começa quando a pessoa colar uma na tela."""
     _set_app_id()
@@ -303,7 +325,9 @@ def run(settings: Settings, factory: Factory, hud: HudBridge, *, db: SettingsDB,
         runtime.start(settings.gemini_api_key)
 
     url, html = _ui_source(settings)
-    api = Api(runtime, hud, settings=settings, db=db, vault=vault, memory=memory)
+    if sync is not None:   # conversa restaurada do servidor: a voz e a tela recebem o histórico novo
+        sync.on_restored = lambda: runtime.assistant and runtime.assistant.request_history_changed()
+    api = Api(runtime, hud, settings=settings, db=db, vault=vault, memory=memory, sync=sync)
     window = webview.create_window(
         settings.assistant_name, url=url, html=html, js_api=api,
         width=1180, height=860, min_size=(900, 620), background_color="#0b1214",

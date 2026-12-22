@@ -32,6 +32,7 @@ export default [
       'vue/no-mutating-props': ['error', { shallowOnly: true }],
       'vue/require-default-prop': 'off',
       'no-undef': 'off',
+      'no-dupe-keys': 'error',
       indent: ['error', 2]
     }
   },

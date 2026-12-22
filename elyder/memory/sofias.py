@@ -81,9 +81,12 @@ class SofiasError(Exception):
     `retry`: vale tentar de novo com a mesma Idempotency-Key. `detail`: o motivo técnico, só
     para o log, escrito por nós (código HTTP, "corpo não é JSON"…), nunca conteúdo de terceiros."""
 
-    def __init__(self, reason: str, *, sent: bool = True, retry: bool = False, detail: str = "") -> None:
+    def __init__(self, reason: str, *, sent: bool = True, retry: bool = False, detail: str = "",
+                 code: str = "", status: int = 0) -> None:
         super().__init__(reason)
         self.reason, self.sent, self.retry, self.detail = reason, sent, retry, detail
+        self.code = code   # `error.code` do envelope (ex.: SESSION_ARCHIVED), conjunto fechado
+        self.status = status   # o HTTP, quando houve resposta
 
     @property
     def message(self) -> str:
@@ -176,7 +179,9 @@ class SofiasClient:
             code = e.code
             err_code = _error_code(e)
             e.close()
-            raise _http_error(code, err_code) from None
+            err = _http_error(code, err_code)
+            err.status = code
+            raise err from None
         except urllib.error.URLError as e:
             # recusa de conexão, DNS, TLS: não chegou ao servidor
             sent = isinstance(getattr(e, "reason", None), TimeoutError)
@@ -186,19 +191,27 @@ class SofiasClient:
             raise SofiasError("unavailable", retry=True, detail=f"sem resposta ({type(e).__name__})") from None
         if len(raw) > MAX_BYTES:
             raise SofiasError("unsupported", detail="resposta grande demais")
+        if req.get_method() == "DELETE" and not raw.strip():
+            return {}   # 204: apagado, sem corpo
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise SofiasError("unsupported", detail="corpo não é JSON") from None
+        if req.get_method() == "DELETE" and isinstance(payload, dict) and "data" in payload:
+            return payload["data"] if isinstance(payload["data"], dict) else {}
         if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
             raise SofiasError("unsupported", detail="resposta sem o envelope data")
         return payload["data"]
 
     # ---- contrato ----
+    def info_data(self) -> dict[str, Any]:
+        """O `data` de `/api/v1/info`, para cada recurso conferir o seu contrato."""
+        return self.request("GET", "/api/v1/info", deadline=INFO_DEADLINE)
+
     def info(self) -> None:
         """Confere `contracts.cognitive_memory == "1"` e as capacidades (ADR 0005, item 3).
         Nunca pela versão do serviço."""
-        data = self.request("GET", "/api/v1/info", deadline=INFO_DEADLINE)
+        data = self.info_data()
         contracts, caps = data.get("contracts"), data.get("capabilities")
         if not isinstance(contracts, dict) or contracts.get("cognitive_memory") != CONTRACT:
             raise SofiasError("unsupported", detail="sem contracts.cognitive_memory 1")
@@ -219,18 +232,18 @@ def _error_code(e: urllib.error.HTTPError) -> str:
 def _http_error(code: int, err_code: str) -> SofiasError:
     detail = f"http {code}" + (f" {err_code}" if err_code else "")
     if 300 <= code < 400:
-        return SofiasError("redirected", detail=detail)
+        return SofiasError("redirected", detail=detail, code=err_code)
     if code in (401, 403):
-        return SofiasError("rejected", detail=detail)
+        return SofiasError("rejected", detail=detail, code=err_code)
     if code == 409:
-        return SofiasError("conflict", detail=detail)
+        return SofiasError("conflict", detail=detail, code=err_code)
     if code == 503:   # dependência fora: nada foi criado
-        return SofiasError("unavailable", sent=False, retry=True, detail=detail)
+        return SofiasError("unavailable", sent=False, retry=True, detail=detail, code=err_code)
     if code >= 500:   # pode ter gravado: resultado desconhecido
-        return SofiasError("unavailable", detail=detail)
+        return SofiasError("unavailable", detail=detail, code=err_code)
     if code in (404, 405):
-        return SofiasError("unsupported", detail=detail)
-    return SofiasError("invalid_request", detail=detail)
+        return SofiasError("unsupported", detail=detail, code=err_code)
+    return SofiasError("invalid_request", detail=detail, code=err_code)
 
 
 @dataclass(frozen=True)
@@ -294,6 +307,16 @@ class SofiasMemory:
     def _paused(self) -> bool:
         with self._lock:
             return self._state != "ok" and self._clock() < self._paused_until
+
+    def report(self, e: SofiasError, op: str) -> str:
+        """Para quem usa o mesmo cliente (a conversa, Slice 09): um estado de memória só."""
+        return self._fail(e, op)
+
+    def report_ok(self) -> None:
+        self._set_state("ok")
+
+    def paused(self) -> bool:
+        return self._paused()
 
     def _fail(self, e: SofiasError, op: str) -> str:
         """Durante o uso, uma resposta fora do formato (404, página de proxy, corpo que não é

@@ -40,6 +40,14 @@ def _root(e: BaseException) -> BaseException:
     return e
 
 
+def _event_summary(ev: VoiceEvent) -> str:
+    if isinstance(ev, (UserTranscript, AssistantTranscript)):
+        return f"{type(ev).__name__}({len(ev.text)} caracteres{', fim' if ev.finished else ''})"
+    if isinstance(ev, ToolCall):
+        return f"ToolCall({ev.name})"   # os argumentos podem trazer o fato ou a busca
+    return type(ev).__name__
+
+
 class Assistant:
     def __init__(self, provider: VoiceProvider, memory: Any, hud: Any,
                  conversation: ConversationStore, *, actions: ActionRegistry | None = None,
@@ -180,6 +188,19 @@ class Assistant:
         self._set_state("listening" if self._mic_on else "idle")
         log.info("conversa apagada; abrindo sessão nova")
         return await self._reconnect()
+
+    # ---- conversa restaurada do Sofias Memory (Slice 09) ----
+    def request_history_changed(self) -> None:
+        """De qualquer thread: o histórico mudou fora da conversa (veio do servidor). A tela
+        recebe o histórico novo e a voz reabre com ele no prompt, sem cortar uma resposta."""
+        if self._loop is not None:
+            asyncio.run_coroutine_threadsafe(self._history_changed(), self._loop)
+
+    async def _history_changed(self) -> None:
+        await self._wait_turn()
+        self.hud.set_history(self.conversation.turns())
+        log.info("histórico atualizado pelo Sofias Memory; reabrindo a sessão de voz")
+        await self._reconnect()
 
     async def _wait_turn(self) -> None:
         """Não corta a resposta no meio: espera o turno acabar (no máximo 30 s)."""
@@ -417,7 +438,8 @@ class Assistant:
             self.conversation.set_resume_handle(ev.handle)
             return
         if not isinstance(ev, AudioOut):
-            log.info("← %s", ev)
+            log.info("← %s", _event_summary(ev))   # o que foi dito não vai para o log
+            log.debug("← %s", ev)
         self._got_event = True
         match ev:
             case UserTranscript(text, finished):
