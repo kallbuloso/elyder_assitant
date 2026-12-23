@@ -19,3 +19,9 @@ class NoMemory:
 
     def remember(self, content: str, kind: str, *, conversation_id: str, turn_id: str) -> RememberResult:
         return RememberResult("not_saved", "not_configured")
+
+    def correct(self, memory_id: str, content: str, *, conversation_id: str, turn_id: str) -> RememberResult:
+        return RememberResult("not_saved", "not_configured")
+
+    def forget(self, memory_id: str, content: str) -> RememberResult:
+        return RememberResult("not_saved", "not_configured")

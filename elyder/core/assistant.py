@@ -17,7 +17,7 @@ from ..memory.router import MemoryRouter
 from .action_loader import ActionRegistry
 from .audio import Microphone, Speaker
 from .contracts import (
-    AssistantTranscript, AudioOut, Interrupted, ResumeHandle, ToolCall,
+    AssistantTranscript, AudioOut, FactEdit, Interrupted, ResumeHandle, ToolCall,
     TurnComplete, TurnInfo, UserTranscript, VoiceEvent, VoiceProvider,
 )
 from .prompt import build_system
@@ -79,6 +79,7 @@ class Assistant:
         self._turn_id = ""                   # uuid do turno: vai para o arquivo e para a memória
         self._wrote_turn = ""                # turno em que a memória já gravou (uma vez por turno)
         self._pending = ("", "")             # (turno, fato) que pediu confirmação
+        self._edit: tuple[str, FactEdit | None] = ("", None)   # (turno, corrigir/esquecer à espera)
         self._offered = ""                   # turno em que o assistente ofereceu guardar algo
         self._via = ""                       # "voice" | "text": como o turno atual começou
         self._user_saved = self._asst_saved = True
@@ -183,6 +184,7 @@ class Assistant:
         self._user = self._asst = ""
         self._user_saved = self._asst_saved = True   # nada do turno em andamento é salvo
         self._new_turn = True
+        self._pending, self._edit, self._offered = ("", ""), ("", None), ""   # nada fica esperando um "sim"
         self.conversation.clear()
         self.hud.set_history([])
         self._set_state("listening" if self._mic_on else "idle")
@@ -484,15 +486,26 @@ class Assistant:
         open_turn = not self._new_turn and bool(self._turn_id)
         turn_id = self._turn_id if open_turn else ""
         pending_turn, pending = self._pending
+        edit_turn, edit = self._edit
+        conversation_id = self.conversation.conversation_id
         return TurnInfo(
-            conversation_id=self.conversation.conversation_id, turn_id=turn_id,
+            conversation_id=conversation_id, turn_id=turn_id,
             user_text=self._user.strip() if open_turn else "", user_started=open_turn,
             wrote=open_turn and self._wrote_turn == turn_id,
             pending=pending if open_turn and pending_turn and pending_turn != turn_id else "",
             offered=open_turn and bool(self._offered) and self._offered != turn_id,
             on_written=lambda: setattr(self, "_wrote_turn", turn_id),
-            on_pending=lambda fact: setattr(self, "_pending", (turn_id, fact)),
+            on_pending=lambda fact: self._ask(conversation_id, turn_id, fact=fact),
+            edit=edit if open_turn and edit_turn != turn_id else None,
+            on_edit=lambda e: self._ask(conversation_id, turn_id, edit=e),
         )
+
+    def _ask(self, conversation_id: str, turn_id: str, *, fact: str = "", edit: FactEdit | None = None) -> None:
+        """Deixa um pedido esperando o próximo turno. Só um: o "sim" nunca serve para dois."""
+        if conversation_id != self.conversation.conversation_id:
+            return   # a conversa foi limpa enquanto a ação rodava
+        self._pending = (turn_id, fact) if fact else ("", "")
+        self._edit = (turn_id, edit) if edit else ("", None)
 
     def _id(self, role: str) -> str:
         return f"t{self._turn}-{role}"
@@ -503,6 +516,8 @@ class Assistant:
         self._turn += 1
         if self._pending[0] and self._pending[0] != self._turn_id:
             self._pending = ("", "")         # a confirmação vale só no turno seguinte
+        if self._edit[0] and self._edit[0] != self._turn_id:
+            self._edit = ("", None)
         if self._offered and self._offered != self._turn_id:
             self._offered = ""
         self._turn_id = new_id()

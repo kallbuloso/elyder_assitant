@@ -49,8 +49,14 @@ class MemoryRouter:
 
     # ---- MemoryWriter ----
     def remember(self, content: str, kind: str, *, conversation_id: str, turn_id: str) -> RememberResult:
-        provider = self.current
-        writer = getattr(provider, "remember", None)
-        if writer is None:
-            return RememberResult("not_saved", "not_supported")
-        return writer(content, kind, conversation_id=conversation_id, turn_id=turn_id)
+        return self._write("remember", content, kind, conversation_id=conversation_id, turn_id=turn_id)
+
+    def correct(self, memory_id: str, content: str, *, conversation_id: str, turn_id: str) -> RememberResult:
+        return self._write("correct", memory_id, content, conversation_id=conversation_id, turn_id=turn_id)
+
+    def forget(self, memory_id: str, content: str) -> RememberResult:
+        return self._write("forget", memory_id, content)
+
+    def _write(self, op: str, *args: Any, **kw: Any) -> RememberResult:
+        writer = getattr(self.current, op, None)
+        return writer(*args, **kw) if writer else RememberResult("not_saved", "not_supported")

@@ -128,6 +128,16 @@ class RememberResult:
     memory_id: str = ""
 
 
+@dataclass(frozen=True)
+class FactEdit:
+    """Um pedido de corrigir ou esquecer esperando o usuário (Slice 10, ADR 0007). `options`: os
+    fatos que o app achou; `confirm`: falta só o "sim" para o único deles (senão, falta escolher)."""
+    op: str                          # correct | forget
+    options: tuple[MemoryHit, ...]
+    new_fact: str = ""
+    confirm: bool = False
+
+
 @dataclass
 class TurnInfo:
     """O turno em que uma ação roda, visto pelo app (não pelo modelo). Usado pela trava de
@@ -142,6 +152,8 @@ class TurnInfo:
     offered: bool = False
     on_written: Any = None    # Callable[[], None]
     on_pending: Any = None    # Callable[[str], None]
+    edit: FactEdit | None = None   # o pedido de corrigir/esquecer deixado no turno anterior
+    on_edit: Any = None       # Callable[[FactEdit], None]
 
 
 class MemoryProvider(Protocol):
@@ -155,3 +167,5 @@ class MemoryWriter(Protocol):
     """Escrita, separada da leitura (ADR 0005, item 10). Quem autoriza é quem chama: o
     provider só grava; a trava "só com pedido do usuário" fica na ação (ADR 0005, item 2)."""
     def remember(self, content: str, kind: str, *, conversation_id: str, turn_id: str) -> RememberResult: ...
+    def correct(self, memory_id: str, content: str, *, conversation_id: str, turn_id: str) -> RememberResult: ...
+    def forget(self, memory_id: str, content: str) -> RememberResult: ...

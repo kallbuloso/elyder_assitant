@@ -7,7 +7,7 @@ de voz junto do campo de mensagem. A estrutura conversacional segue a do Jarvis,
 ```text
 microfone / texto ─► Assistant ─► VoiceProvider (Gemini Live) ─► alto-falante
                        │  │  ▲
-                       │  │  └── recall_memory / remember_fact ─► MemoryRouter ─► Sofias Memory (ou sem memória)
+                       │  │  └── recall_memory / remember_fact / correct_fact / forget_fact ─► MemoryRouter ─► Sofias Memory (ou sem memória)
                        │  └───── ConversationStore (data/conversation.json: turnos + handle)
                        │              └── SessionSync ─► Sofias Memory Session (com a chave da conversa ligada)
                        ▼
@@ -106,7 +106,7 @@ Organizada no estilo do Jarvis (pastas por responsabilidade), dentro do pacote `
 | `elyder/core/action_loader.py` | Descobre `elyder/actions/*.py`, valida e despacha as ferramentas do modelo. |
 | `elyder/core/prompt.py` + `prompts/system.<idioma>.md` | Instrução de sistema por idioma: identidade, data/hora e, sem handle, o histórico. |
 | `elyder/core/audio.py` | Mic 16 kHz / alto-falante 24 kHz, PCM16, nível RMS. |
-| `elyder/actions/` | Uma ação por arquivo (hoje: `recall_memory` e `remember_fact`). |
+| `elyder/actions/` | Uma ação por arquivo (hoje: `recall_memory`, `remember_fact`, `correct_fact` e `forget_fact`). |
 | `elyder/providers/gemini_live.py` | Único arquivo que conhece o SDK do Gemini. |
 | `elyder/memory/conversation.py` | Conversa persistente: turnos e handle em `data/conversation.json`. |
 | `elyder/memory/sofias.py` | Cliente do Sofias Memory (Cognitive Memory v1): sem redirecionamento, prazo total, chave protegida, pausa depois de falha. |
@@ -144,6 +144,18 @@ Contexto disponível: `memory`, `hud`, `conversation` e `turn` (o turno atual, v
 app). Handlers síncronos rodam numa thread, então uma ação lenta não trava o áudio. Uma
 exceção nunca chega ao modelo como texto: ele recebe só um código e uma frase segura. Para
 dar um motivo ao modelo, levante `ActionError(code, message)` com texto seu.
+
+### Corrigir e esquecer fatos
+
+- **Corrigir:** "na verdade, prefiro café com açúcar". O fato é trocado na hora, e o assistente
+  diz o antes e o depois. O servidor guarda a versão antiga como histórico.
+- **Esquecer:** "esqueça que eu gosto de café". O assistente lê o fato e só apaga depois do seu
+  "sim". Não tem volta. As versões antigas do fato encontradas também são apagadas.
+- Quando mais de um fato combina, ele pergunta qual.
+- Esquecer **não** apaga a conversa em que o assunto apareceu, nem backups do servidor. Para a
+  conversa, use Configurações → Assistente → Conversa.
+- Quem garante o pedido e a confirmação é o app (`elyder/core/fact_edit.py`), pela sua fala, não
+  o modelo.
 
 ## Contrato da interface (`window.hud`)
 

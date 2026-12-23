@@ -81,8 +81,9 @@ def remember_fact(parameters: dict[str, Any], memory: Any, turn: TurnInfo) -> di
     if turn.wrote:
         return {"status": "already_written", "message": MESSAGES["already_written"]}
     said_yes = bool(_YES.search(_plain(turn.user_text)))
-    # com fato pendente, o "sim" vale só para ele; sem fato pendente, vale para a oferta falada
-    confirmed = said_yes and (_norm(turn.pending) == fact if turn.pending else turn.offered)
+    # com fato pendente, o "sim" vale só para ele; sem fato pendente, vale para a oferta falada.
+    # O "sim" que responde a um corrigir ou esquecer não guarda nada (Slice 10)
+    confirmed = said_yes and (_norm(turn.pending) == fact if turn.pending else turn.offered and not turn.edit)
     if not (asked_to_remember(turn.user_text) or confirmed):
         log.info("gravação recusada: sem pedido explícito do usuário neste turno")
         if turn.on_pending:

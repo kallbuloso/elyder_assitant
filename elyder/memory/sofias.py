@@ -152,6 +152,7 @@ class SofiasClient:
     def __init__(self, url: str, key: str) -> None:
         self.url = validate_url(url)
         self._key = Secret((key or "").strip())
+        self.capabilities: frozenset[str] | None = None   # do /info; None: ainda não conferido
         self._opener = urllib.request.build_opener(_NoRedirect())
 
     def __repr__(self) -> str:
@@ -217,6 +218,7 @@ class SofiasClient:
             raise SofiasError("unsupported", detail="sem contracts.cognitive_memory 1")
         if not isinstance(caps, list) or not all(c in caps for c in NEEDED):
             raise SofiasError("unsupported", detail="faltam capacidades de escrita ou busca")
+        self.capabilities = frozenset(c for c in caps if isinstance(c, str))
 
 
 def _error_code(e: urllib.error.HTTPError) -> str:
@@ -379,28 +381,97 @@ class SofiasMemory:
             "provenance": {"origin_kind": "user_asserted", "source_system": self.binding.source_system,
                            "conversation_uuid": conversation_id, "turn_uuid": turn_id},
         }
-        key = idempotency_key(turn_id, content)
+        return self._write("/api/v1/memories", body, idempotency_key(turn_id, content), "gravação",
+                           lambda d: d.get("memory_id"))
+
+    def correct(self, memory_id: str, content: str, *, conversation_id: str, turn_id: str) -> RememberResult:
+        """Troca o fato pelo novo, de uma vez só no servidor (Slice 10). O antigo vira histórico."""
+        content = _norm(content)
+        if not content or len(content) > CONTENT_MAX:
+            return RememberResult("not_saved", "invalid_request")
+        refused = self._refuse_edit("cognitive_memory.supersede")
+        if refused:
+            return refused
+        body = {"content": content,
+                "provenance": {"origin_kind": "user_asserted", "source_system": self.binding.source_system,
+                               "conversation_uuid": conversation_id, "turn_uuid": turn_id}}
+        return self._write(f"/api/v1/memories/{memory_id}/supersede", body,
+                           idempotency_key(turn_id, f"{memory_id} {content}"), "correção",
+                           lambda d: isinstance(d.get("replacement"), dict) and d["replacement"].get("memory_id"))
+
+    def forget(self, memory_id: str, content: str) -> RememberResult:
+        """Apaga o fato e as versões antigas dele (ADR 0007, item 4). As antigas vão primeiro: se
+        falhar no meio, o fato atual continua achável e o pedido pode ser repetido."""
+        refused = self._refuse_edit("cognitive_memory.forget")
+        if refused:
+            return refused
+        try:
+            older = self._older_versions(memory_id, content)
+        except SofiasError as e:
+            return RememberResult("not_saved", self._fail(e, "busca das versões antigas"))
+        for old_id in older:
+            r = self._forget_one(old_id)
+            if r.status != "saved" and r.reason != "gone":
+                return RememberResult("not_saved", "not_saved")   # o fato atual não foi tocado
+        log.info("esquecer: %d versão(ões) antiga(s) apagada(s)", len(older))
+        return self._forget_one(memory_id)
+
+    def _forget_one(self, memory_id: str) -> RememberResult:
+        return self._write(f"/api/v1/memories/{memory_id}/forget", None, f"elyder-forget-{memory_id}", "apagar",
+                           lambda d: d.get("lifecycle") == "forgotten" and d.get("memory_id"))
+
+    def _older_versions(self, memory_id: str, content: str) -> list[str]:
+        """O servidor não lista a cadeia: a busca com histórico traz `superseded_by` de cada item."""
+        body = {"query": _norm(content)[:8192], "scopes": list(self.binding.scopes), "top_k": 50,
+                "include_superseded": True}
+        items = self.client.request("POST", "/api/v1/memories/recall", body, deadline=SEARCH_DEADLINE).get("items")
+        if not isinstance(items, list):
+            raise SofiasError("unsupported", detail="resposta sem items")
+        replaced_by = {m["memory_id"]: m.get("superseded_by") for it in items if isinstance(it, dict)
+                       and isinstance(m := it.get("memory"), dict) and isinstance(m.get("memory_id"), str)}
+        chain, found = [memory_id], True
+        while found:
+            found = [i for i, by in replaced_by.items() if by in chain and i not in chain]
+            chain += found
+        return chain[:0:-1]   # da mais antiga para a mais nova, sem o fato atual
+
+    def _refuse_edit(self, capability: str) -> RememberResult | None:
+        if self._paused():
+            return RememberResult("not_saved", self._state)
+        if self.client.capabilities is None:   # a conferência da abertura ainda não terminou
+            try:
+                self.client.info()
+            except SofiasError as e:
+                return RememberResult("not_saved", self._fail(e, "contrato"))
+        if capability not in (self.client.capabilities or ()):
+            return RememberResult("not_saved", "not_supported")
+        return None
+
+    def _write(self, path: str, body: Any, key: str, op: str, done: Callable[[dict[str, Any]], Any]) -> RememberResult:
+        """Uma escrita com a mesma chave em até 2 tentativas. `done(data)` devolve o id gravado."""
         last: SofiasError | None = None
         for _attempt in range(2):   # uma nova tentativa, com a mesma chave, só se valer
             try:
-                data = self.client.request("POST", "/api/v1/memories", body, deadline=WRITE_DEADLINE,
-                                           idempotency_key=key)
+                data = self.client.request("POST", path, body, deadline=WRITE_DEADLINE, idempotency_key=key)
             except SofiasError as e:
                 last = e
                 if e.retry:
                     continue
                 break
-            memory_id = data.get("memory_id")
+            memory_id = done(data)
             if not isinstance(memory_id, str) or not memory_id:   # respondeu 2xx: pode ter gravado
-                self._fail(SofiasError("unsupported", detail="resposta sem memory_id"), "gravação")
+                self._fail(SofiasError("unsupported", detail="resposta sem memory_id"), op)
                 return RememberResult("unknown", "unavailable")
             self._set_state("ok")
             return RememberResult("saved", memory_id=memory_id)
         assert last is not None
+        if last.code in ("MEMORY_NOT_FOUND", "MEMORY_STATE_CONFLICT"):   # apagado ou trocado por fora
+            log.info("Sofias Memory: %s: o fato não está mais ativo (%s)", op, last.detail)
+            return RememberResult("not_saved", "gone")
         if last.reason in ("invalid_request", "conflict"):   # o servidor recusou o pedido
-            log.info("Sofias Memory: gravação recusada: %s", last.detail or last.reason)
+            log.info("Sofias Memory: %s recusada: %s", op, last.detail or last.reason)
             return RememberResult("not_saved", last.reason)
-        state = self._fail(last, "gravação")
+        state = self._fail(last, op)
         if last.reason != "unavailable":   # respondeu sem gravar (chave, 404, página de proxy)
             return RememberResult("not_saved", state)
         # fora do ar: se pode ter chegado (tempo esgotado, 5xx), o resultado é desconhecido
