@@ -283,6 +283,18 @@ class Api:
             return {"ok": False, "reason": "not_configured"}
         return self._sync.delete_all()
 
+    # ---- memórias na tela (Slice 11): só o que o app mostrou pode ser apagado ----
+    def answer_forget(self, card_id: Any, delete: Any) -> dict[str, Any]:
+        """Botões do cartão. Só `True` apaga; qualquer outra coisa cancela."""
+        if not self._assistant:
+            return {"ok": False, "reason": "expired"}
+        return self._assistant.facts.answer(str(card_id), delete is True)
+
+    def forget_fact(self, memory_id: Any) -> dict[str, Any]:
+        if not self._assistant:
+            return {"ok": False, "state": "failed", "reason": "not_configured"}
+        return self._assistant.facts.forget_shown(str(memory_id))
+
     def models(self) -> dict[str, Any]:
         return self._catalog_call(lambda c: c.models())
 

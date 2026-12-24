@@ -28,6 +28,38 @@ export default {
     copy: 'Copy',
     copied: 'Copied'
   },
+  facts: {
+    consulted: '1 memory looked up | {n} memories looked up',
+    forget: 'Forget',
+    forgetThis: 'Forget: {fact}',
+    sure: 'Delete forever?',
+    delete: 'Delete',
+    deleting: 'Deleting…',
+    cancel: 'Cancel',
+    close: 'Close',
+    cardTitle: 'Delete this fact from memory?',
+    cardNote: 'This can’t be undone. You can also answer “yes” or “no”.',
+    stillInChat: 'The conversation still mentions it. To clear it: Settings → Assistant → Conversation.',
+    expired: 'This request is already closed.',
+    notSavedTitle: 'Nothing was saved to memory',
+    notSaved: 'The assistant spoke of saving, but didn’t. To save something, say “remember that…”.',
+    result: {
+      deleted: 'Fact deleted from memory',
+      gone: 'This fact was no longer in memory',
+      failed: 'The fact was not deleted',
+      unknown: 'Not sure if the fact was deleted'
+    },
+    reason: {
+      unavailable: 'Sofias Memory is offline. Try again when it’s back.',
+      noAnswer: 'Sofias Memory didn’t answer in time. You can try again.',
+      rejected: 'Sofias Memory rejected the key.',
+      notSupported: 'This Sofias Memory can’t delete facts.',
+      notConfigured: 'The Sofias Memory connection isn’t set up.',
+      changed: 'The memory connection changed. Ask the assistant again.',
+      busy: 'It’s already being deleted.',
+      other: 'The fact is still in memory.'
+    }
+  },
   composer: {
     placeholder: 'Message {name}…',
     send: 'Send',

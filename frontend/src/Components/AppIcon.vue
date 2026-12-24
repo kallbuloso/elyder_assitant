@@ -2,6 +2,8 @@
 // Como o AppIcon do breeze-element-plus, mas offline: só ícones empacotados no build.
 import IconAlert from '~icons/ri/error-warning-line'
 import IconArrow from '~icons/ri/arrow-right-line'
+import IconArrowDownS from '~icons/ri/arrow-down-s-line'
+import IconArrowRightS from '~icons/ri/arrow-right-s-line'
 import IconCheck from '~icons/ri/check-line'
 import IconCopy from '~icons/ri/file-copy-line'
 import IconMic from '~icons/ri/mic-line'
@@ -26,6 +28,8 @@ const icons = {
   'ri:shield-check-line': IconShield,
   'ri:error-warning-line': IconAlert,
   'ri:arrow-right-line': IconArrow,
+  'ri:arrow-down-s-line': IconArrowDownS,
+  'ri:arrow-right-s-line': IconArrowRightS,
   'ri:check-line': IconCheck,
   'ri:file-copy-line': IconCopy,
   'ri:mic-line': IconMic,

@@ -7,7 +7,7 @@ import contextlib
 
 import pytest
 
-from elyder.actions.remember_fact import asked_to_remember, offered_to_remember, remember_fact
+from elyder.actions.remember_fact import asked_to_remember, claimed_to_save, offered_to_remember, remember_fact
 from elyder.core import assistant as app_mod
 from elyder.core.contracts import (
     AssistantTranscript, MemoryHit, MemoryItem, RememberResult, ToolCall, TurnComplete, TurnInfo, UserTranscript,
@@ -48,6 +48,24 @@ def test_not_asks(text):
     assert not asked_to_remember(text)
 
 
+LOVES = "Eu amo comer banana no almoço."
+
+
+@pytest.mark.parametrize("said, user, claimed", [
+    ("Entendido, senhor. Vou registrar essa sua preferência de almoço.", LOVES, True),
+    ("Guardei!", LOVES, True), ("Anotado.", LOVES, True), ("Perfeito, anotado!", LOVES, True),
+    ("Pronto, já registrei. Mais alguma coisa?", LOVES, True), ("Isso ficou guardado na memória.", LOVES, True),
+    ("Vou me lembrar disso.", LOVES, True), ("Got it, I’ll remember that.", "I love bananas", True),
+    ("I've saved that.", "I love bananas", True), ("Guardei.", "pode guardar que eu amo banana?", True),
+    ("Quer que eu guarde isso?", LOVES, False), ("Boa escolha!", LOVES, False), ("Nada foi guardado.", LOVES, False),
+    ("Não guardei, a memória está fora do ar.", LOVES, False), ("I haven't saved that.", "I love bananas", False),
+    ("Sim, guardei.", "você guardou a manga?", False), ("Está registrado que você toma chá.", "fale de mim", False),
+    ("Salvo engano, é às dez.", LOVES, False), ("", LOVES, False),
+])
+def test_claims_to_have_saved(said, user, claimed):
+    assert claimed_to_save(said, user) is claimed
+
+
 def _turn(text, **kw):
     return TurnInfo(conversation_id="c", turn_id="t", user_text=text, user_started=True, **kw)
 
@@ -74,12 +92,12 @@ def test_only_one_write_per_turn_and_unknown_counts_as_written():
     assert len(mem.saved) == 1
 
 
-def _assistant(monkeypatch, tmp_path, script, mem):
+def _assistant(monkeypatch, tmp_path, script, mem, hud=None):
     monkeypatch.setattr(app_mod, "Microphone", NullDev)
     monkeypatch.setattr(app_mod, "Speaker", NullDev)
     session = FakeSession(script)
     store = ConversationStore(tmp_path / "c.json")
-    a = app_mod.Assistant(FakeProvider(session), mem, FakeHud(), store)
+    a = app_mod.Assistant(FakeProvider(session), mem, hud or FakeHud(), store)
 
     async def go():
         task = asyncio.create_task(a.run())
@@ -214,3 +232,15 @@ def test_pending_fact_still_wins_over_spoken_offer(monkeypatch, tmp_path):
 def test_refusal_message_says_nothing_was_saved():
     out = remember_fact({"fact": "x", "kind": "profile"}, SpyMemory(), _turn("eu prefiro chá"))
     assert out["message"].startswith("NADA foi guardado") and "Não diga que guardou" in out["message"]
+
+
+@pytest.mark.parametrize("user, call, status, warns", [
+    (LOVES, False, "saved", 1), (LOVES, True, "saved", 1),                   # sem pedido: a ação recusa
+    ("lembre que eu amo banana", True, "saved", 0), ("lembre que eu amo banana", True, "not_saved", 1),
+])
+def test_screen_warns_only_when_nothing_was_saved(monkeypatch, tmp_path, user, call, status, warns):
+    tool = [ToolCall("1", "remember_fact", {"fact": "O usuário ama banana.", "kind": "profile"})] if call else []
+    script = [UserTranscript(user, True), *tool, AssistantTranscript("Guardei "), AssistantTranscript("isso."), TurnComplete()]
+    hud = FakeHud()
+    _assistant(monkeypatch, tmp_path, script, SpyMemory(status=status), hud)
+    assert sum(c[0] == "not_saved" for c in hud.calls) == warns

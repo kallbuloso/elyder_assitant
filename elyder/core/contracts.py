@@ -154,6 +154,11 @@ class TurnInfo:
     on_pending: Any = None    # Callable[[str], None]
     edit: FactEdit | None = None   # o pedido de corrigir/esquecer deixado no turno anterior
     on_edit: Any = None       # Callable[[FactEdit], None]
+    # a tela (Slice 11)
+    forgotten: bool = False   # o fato do pedido à espera já foi apagado (ex.: pelo botão)
+    forget: Any = None        # Callable[[FactEdit], RememberResult]: a voz e o botão disputam a mesma trava
+    on_gone: Any = None       # Callable[[str], None]: este id deixou de valer
+    on_recall: Any = None     # Callable[[list[MemoryHit]], None]: o que a busca trouxe para esta resposta
 
 
 class MemoryProvider(Protocol):

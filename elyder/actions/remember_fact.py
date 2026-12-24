@@ -37,6 +37,19 @@ _YES = re.compile(r"^\W*(sim|pode|pode sim|isso|claro|confirmo|guarda|guarde|ok|
 _OFFER = re.compile(r"\b(guard\w*|memoriz\w*|registr\w*|anot\w*|salv\w*|lembr\w*"
                     r"|save|remember|note|keep|store)\b")
 
+# a fala do assistente diz que guardou ou vai guardar ("Vou registrar isso", "Anotado!"). "Está
+# registrado que você…" conta uma memória antiga, e não uma gravação
+_CLAIM = re.compile(
+    r"\b(vou|irei) (me )?(guardar|registrar|anotar|salvar|memorizar|lembrar)\b"
+    r"|\b(guardei|registrei|anotei|salvei|memorizei)\b"
+    r"|\b(foi|ficou|esta|fica) (guardad|registrad|anotad|salv|memorizad)[oa]\b(?! (na memoria )?que\b)"
+    r"|(^|[,:] )(guardad|registrad|anotad|salv|memorizad)[oa]\b(?! engano)"
+    r"|\b(i'll|i will) (save|remember|note|record|store|keep)\b|\b(i|i've|i have) (just )?(saved|noted|recorded|stored)\b"
+    r"|(^|[,:] )(saved|noted)\b")
+_DENY = re.compile(r"\b(nao|nada|nunca|not|nothing|never|didn't|haven't|won't|couldn't)\b")
+# o usuário confere algo de antes ("você guardou?"): responder "guardei" não promete nada novo
+_CHECKING = re.compile(r"\?|\b(guardou|registrou|anotou|salvou|memorizou|did you (save|note|remember))\b")
+
 MESSAGES = {
     "saved": "guardado na memória; confirme ao usuário em poucas palavras",
     "needs_confirmation": ("NADA foi guardado: o usuário não pediu para guardar. Não diga que guardou, anotou "
@@ -68,6 +81,16 @@ def offered_to_remember(assistant_text: str) -> bool:
     terminam em "?": "Guardei. Mais alguma coisa?" não é oferta."""
     questions = re.findall(r"[^.!?]*\?", _plain(assistant_text))
     return any(_OFFER.search(q) for q in questions)
+
+
+def claimed_to_save(assistant_text: str, user_text: str) -> bool:
+    """O assistente disse, por conta própria, que guardou ou vai guardar algo. Quem sabe se gravou
+    mesmo é o app; esta função só lê o que foi dito."""
+    if _CHECKING.search(_plain(user_text)) and not asked_to_remember(user_text):
+        return False
+    said = _plain(assistant_text).replace("\u2019", "'")
+    sentences = [s.strip(' "\'-\n') for s in re.findall(r"[^.!?\n]+[.!?]*", said)]
+    return any(_CLAIM.search(s) and not _DENY.search(s) and not s.endswith("?") for s in sentences)
 
 
 def remember_fact(parameters: dict[str, Any], memory: Any, turn: TurnInfo) -> dict[str, Any]:

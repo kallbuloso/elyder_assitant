@@ -28,6 +28,38 @@ export default {
     copy: 'Copiar',
     copied: 'Copiado'
   },
+  facts: {
+    consulted: '1 memória consultada | {n} memórias consultadas',
+    forget: 'Esquecer',
+    forgetThis: 'Esquecer: {fact}',
+    sure: 'Apagar para sempre?',
+    delete: 'Apagar',
+    deleting: 'Apagando…',
+    cancel: 'Cancelar',
+    close: 'Fechar',
+    cardTitle: 'Apagar este fato da memória?',
+    cardNote: 'Não tem volta. Você também pode responder “sim” ou “não”.',
+    stillInChat: 'A conversa ainda contém o assunto. Para limpar: Configurações → Assistente → Conversa.',
+    expired: 'Este pedido já foi encerrado.',
+    notSavedTitle: 'Nada foi guardado na memória',
+    notSaved: 'O assistente falou em guardar, mas não guardou. Para guardar, diga “lembre que…”.',
+    result: {
+      deleted: 'Fato apagado da memória',
+      gone: 'Este fato já não estava na memória',
+      failed: 'O fato não foi apagado',
+      unknown: 'Não sei se o fato foi apagado'
+    },
+    reason: {
+      unavailable: 'O Sofias Memory está fora do ar. Tente de novo quando ele voltar.',
+      noAnswer: 'O Sofias Memory não respondeu a tempo. Pode tentar de novo.',
+      rejected: 'O Sofias Memory recusou a chave.',
+      notSupported: 'Este Sofias Memory não permite apagar fatos.',
+      notConfigured: 'A conexão com o Sofias Memory não está configurada.',
+      changed: 'A conexão com a memória mudou. Pergunte de novo ao assistente.',
+      busy: 'Ele já está sendo apagado.',
+      other: 'O fato continua na memória.'
+    }
+  },
   composer: {
     placeholder: 'Escreva para {name}…',
     send: 'Enviar',

@@ -11,15 +11,16 @@ import contextlib
 import logging
 from typing import Any
 
-from ..actions.remember_fact import offered_to_remember
+from ..actions.remember_fact import claimed_to_save, offered_to_remember
 from ..memory.conversation import ConversationStore, new_id
 from ..memory.router import MemoryRouter
 from .action_loader import ActionRegistry
 from .audio import Microphone, Speaker
 from .contracts import (
-    AssistantTranscript, AudioOut, FactEdit, Interrupted, ResumeHandle, ToolCall,
+    AssistantTranscript, AudioOut, FactEdit, Interrupted, MemoryHit, ResumeHandle, ToolCall,
     TurnComplete, TurnInfo, UserTranscript, VoiceEvent, VoiceProvider,
 )
+from .fact_desk import FactDesk
 from .prompt import build_system
 
 log = logging.getLogger("elyder")
@@ -57,6 +58,7 @@ class Assistant:
         self.provider, self.hud = provider, hud
         # um objeto só para o Assistente e as ações: trocar a memória vale para os dois
         self.memory = memory if isinstance(memory, MemoryRouter) else MemoryRouter(memory)
+        self.facts = FactDesk(self.memory, hud)   # memórias na tela e o cartão de apagar (Slice 11)
         self.conversation = conversation
         self.actions = actions if actions is not None else ActionRegistry.discover()
         self._action_context = {"memory": self.memory, "hud": hud, "conversation": conversation}
@@ -186,6 +188,7 @@ class Assistant:
         self._new_turn = True
         self._pending, self._edit, self._offered = ("", ""), ("", None), ""   # nada fica esperando um "sim"
         self.conversation.clear()
+        self.facts.reset()
         self.hud.set_history([])
         self._set_state("listening" if self._mic_on else "idle")
         log.info("conversa apagada; abrindo sessão nova")
@@ -363,6 +366,7 @@ class Assistant:
             self._mic_on = False
             self.mic.stop()
             self.speaker.stop()
+            self.facts.reset()
             log.info("áudio fechado")
 
     async def _backoff(self, delay: float) -> None:
@@ -471,11 +475,13 @@ class Assistant:
             case Interrupted():
                 self.speaker.clear()
                 self._save_assistant()   # o que já foi dito fica no histórico
+                self._expire_edit()
                 self._new_turn = True
                 self._set_state("listening" if self._mic_on else "idle")
             case TurnComplete():
                 self._save_user()
                 self._save_assistant()
+                self._expire_edit()      # era este o turno de confirmar; o cartão fecha
                 self._turn_done = True
                 self._new_turn = True
 
@@ -488,6 +494,7 @@ class Assistant:
         pending_turn, pending = self._pending
         edit_turn, edit = self._edit
         conversation_id = self.conversation.conversation_id
+        answer_id = self._id("assistant")
         return TurnInfo(
             conversation_id=conversation_id, turn_id=turn_id,
             user_text=self._user.strip() if open_turn else "", user_started=open_turn,
@@ -498,6 +505,9 @@ class Assistant:
             on_pending=lambda fact: self._ask(conversation_id, turn_id, fact=fact),
             edit=edit if open_turn and edit_turn != turn_id else None,
             on_edit=lambda e: self._ask(conversation_id, turn_id, edit=e),
+            forgotten=open_turn and self.facts.forgotten(edit),
+            forget=self.facts.forget_by_voice, on_gone=self.facts.gone,
+            on_recall=lambda hits: self._recalled(conversation_id, answer_id, hits),
         )
 
     def _ask(self, conversation_id: str, turn_id: str, *, fact: str = "", edit: FactEdit | None = None) -> None:
@@ -506,6 +516,17 @@ class Assistant:
             return   # a conversa foi limpa enquanto a ação rodava
         self._pending = (turn_id, fact) if fact else ("", "")
         self._edit = (turn_id, edit) if edit else ("", None)
+        self.facts.ask(edit)
+
+    def _expire_edit(self) -> None:
+        """Corrigir/esquecer espera só o turno seguinte ao do pedido."""
+        if self._edit[0] and self._edit[0] != self._turn_id:
+            self._edit = ("", None)
+            self.facts.ask(None)
+
+    def _recalled(self, conversation_id: str, answer_id: str, hits: list[MemoryHit]) -> None:
+        if conversation_id == self.conversation.conversation_id:   # senão, foi limpa durante a busca
+            self.facts.recalled(answer_id, hits)
 
     def _id(self, role: str) -> str:
         return f"t{self._turn}-{role}"
@@ -516,8 +537,8 @@ class Assistant:
         self._turn += 1
         if self._pending[0] and self._pending[0] != self._turn_id:
             self._pending = ("", "")         # a confirmação vale só no turno seguinte
-        if self._edit[0] and self._edit[0] != self._turn_id:
-            self._edit = ("", None)
+        self._expire_edit()
+        self.facts.settle()
         if self._offered and self._offered != self._turn_id:
             self._offered = ""
         self._turn_id = new_id()
@@ -536,6 +557,9 @@ class Assistant:
             self._asst_saved = True
             if offered_to_remember(self._asst):
                 self._offered = self._turn_id   # o "sim" do próximo turno confirma a oferta
+            if self._wrote_turn != self._turn_id and claimed_to_save(self._asst, self._user):
+                log.warning("o assistente disse que guardou, mas nada foi gravado neste turno")
+                self.hud.not_saved()
             self.conversation.add("assistant", self._asst, self._via, self._turn_id)
             self.hud.chat(self._id("assistant"), "assistant", self._asst.strip(), True, self._via)
 

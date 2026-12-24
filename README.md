@@ -152,10 +152,26 @@ dar um motivo ao modelo, levante `ActionError(code, message)` com texto seu.
 - **Esquecer:** "esqueça que eu gosto de café". O assistente lê o fato e só apaga depois do seu
   "sim". Não tem volta. As versões antigas do fato encontradas também são apagadas.
 - Quando mais de um fato combina, ele pergunta qual.
+- Só entram fatos que falam do assunto pedido. Se nenhum fala, ele diz que não encontrou, em vez
+  de oferecer o mais parecido. Use uma palavra do fato: "esqueça o café".
 - Esquecer **não** apaga a conversa em que o assunto apareceu, nem backups do servidor. Para a
   conversa, use Configurações → Assistente → Conversa.
-- Quem garante o pedido e a confirmação é o app (`elyder/core/fact_edit.py`), pela sua fala, não
-  o modelo.
+- Quem garante o pedido e a confirmação é o app (`elyder/core/fact_edit.py`), pela sua fala ou
+  pelo seu clique, não o modelo.
+
+### Memórias na tela
+
+- **Memórias consultadas:** embaixo da resposta, "2 memórias consultadas" abre a lista do que a
+  busca trouxe. É o que foi consultado, não necessariamente o que o assistente usou.
+- **Esquecer na lista:** cada fato tem **Esquecer**, que pede um segundo clique.
+- **Cartão de apagar:** ao pedir para esquecer, um cartão mostra o texto exato do fato, com
+  **Apagar** e **Cancelar**. O "sim" por voz também vale; só o primeiro conta. O cartão fecha se
+  você mudar de assunto ou limpar a conversa.
+- A tela só apaga fatos que o app mostrou (`elyder/core/fact_desk.py`). As listas não são
+  gravadas: somem ao fechar o app.
+- **Aviso "Nada foi guardado na memória":** aparece quando o assistente diz que guardou algo e o app
+  não gravou nada naquele turno.
+- O assistente não vê o clique e pode ainda citar o fato, pelo histórico da conversa.
 
 ## Contrato da interface (`window.hud`)
 
@@ -164,7 +180,9 @@ dar um motivo ao modelo, levante `ActionError(code, message)` com texto seu.
 `voice` ou `text`), `setHistory([{role,text,ts,via}])`,
 `setConnection('connecting'|'connected'|'reconnecting'|'error', detalhe)`,
 `notify(tipo, texto, título)`, `setMemoryState('ok'|'unavailable'|'rejected'|'unsupported'|'not_configured')`
-(avisa uma vez por mudança), `setConversationSync({enabled, pending, paused, …})` (Slice 09).
+(avisa uma vez por mudança), `setConversationSync({enabled, pending, paused, …})` (Slice 09),
+`addRecall(id, [{id, text}])` (memórias consultadas para a mensagem `id`), `factGone(id)` (some de
+todas as listas), `setForgetCard({id, text, state, reason} | null)`, `notSaved()` (Slice 11).
 `transcript`, `setMemories`, `focus`, `recall` e
 `dimRecall` ficaram do HUD antigo e hoje não fazem nada.
 
@@ -186,8 +204,9 @@ conversa" para começar do zero.
 - **Memória só com pedido:** o assistente guarda um fato só quando você pede ("lembre
   que…", "guarda isso"). Quem garante é o app, pela sua fala no turno, e não o prompt. Se a
   transcrição chegar atrasada, ele pergunta se pode guardar; um "sim" no turno seguinte
-  confirma. Esquecer e corrigir por voz ainda não existem: apague direto no Sofias Memory.
-- **Sem lista de memórias:** a tela não mostra as memórias nem o "Usou: …".
+  confirma.
+- **Sem lista de todas as memórias:** a tela mostra só as consultadas em cada resposta, e só
+  enquanto o app está aberto.
 - **Conversa em uma máquina só:** a conversa no Sofias Memory supõe um computador. Duas
   máquinas na mesma conversa podem embaralhar a ordem das mensagens.
 

@@ -23,13 +23,16 @@ def _assistant(monkeypatch, provider, store, **kw):
     return a, hud
 
 
+_sleep = asyncio.sleep   # o real: os testes que pulam o backoff trocam asyncio.sleep
+
+
 def _run(a, seconds=0.3, during=None):
     async def go():
         task = asyncio.create_task(a.run())
-        await asyncio.sleep(0.05)
+        await _sleep(0.05)
         if during:
             during()
-        await asyncio.sleep(seconds)
+        await _sleep(seconds)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task

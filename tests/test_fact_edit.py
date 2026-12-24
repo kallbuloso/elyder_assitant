@@ -14,7 +14,7 @@ from elyder.core.contracts import (
     AssistantTranscript, FactEdit, MemoryHit, MemoryItem, MemoryUnavailable, RememberResult, ToolCall, TurnComplete,
     TurnInfo, UserTranscript,
 )
-from elyder.core.fact_edit import asked_to_correct, asked_to_forget, candidates, confirmed, picked
+from elyder.core.fact_edit import about_it, asked_to_correct, asked_to_forget, candidates, confirmed, picked
 from elyder.memory.none import NoMemory
 from elyder.memory.router import MemoryRouter
 from test_remember import _assistant
@@ -118,6 +118,41 @@ def test_candidates_need_a_clear_winner():
     assert len(candidates([_hit("a", "x", 0.8), _hit("b", "y", 0.75)])) == 2
     assert len(candidates([_hit(str(i), "x", 0.8) for i in range(5)])) == 3
     assert candidates([]) == ()
+
+
+# o caso da validação do Slice 11: o fato pedido não existe e a busca traz os vizinhos
+NEIGHBOURS = [_hit("a", TEA_PM, 0.36), _hit("b", "O usuário tem uma chefe que prefere reuniões curtas.", 0.34),
+              _hit("c", "O usuário precisa consertar a TV amanhã.", 0.32)]
+BANANA = _hit("d", "O usuário ama comer banana no almoço.", 0.33)
+
+
+@pytest.mark.parametrize("text, about", [
+    ("Não, apague minha preferência de almoço.", "preferência de almoço"),
+    ("Apague minha preferência de comer banana no", "comer banana"),
+])
+def test_missing_fact_never_offers_a_neighbour(text, about):
+    mem = Mem(*NEIGHBOURS)
+    t, held = _turn(text)
+    out = forget_fact({"about": about}, mem, t)
+    assert out["status"] == "not_found" and "NADA foi apagado" in out["message"] and held == [] and mem.writes == []
+    mem.hits = [*NEIGHBOURS, BANANA]                 # guardado, é ele, mesmo com um vizinho mais relevante
+    assert forget_fact({"about": about}, mem, t)["fact"] == BANANA.item.content
+
+
+def test_correction_never_touches_a_neighbour():
+    mem = Mem(*NEIGHBOURS)
+    t, _ = _turn("na verdade, prefiro comer maçã no almoço")
+    out = correct_fact({"about": "almoço", "new_fact": "O usuário prefere maçã no almoço."}, mem, t)
+    assert out["status"] == "not_found" and mem.writes == []
+
+
+@pytest.mark.parametrize("asked, fact, rel, ok", [
+    ("onde eu moro", "O usuário mora em Lisboa.", 0.35, True), ("as reuniões", "Tem reunião às 10.", 0.35, True),
+    ("minha preferência", COFFEE, 0.4, False), ("o chá", "O usuário perdeu a chave.", 0.4, False),
+    ("my coffee preference", COFFEE, 0.7, True), ("my coffee preference", COFFEE, 0.4, False),
+])
+def test_what_counts_as_the_same_subject(asked, fact, rel, ok):
+    assert bool(about_it([_hit("m", fact, rel)], asked)) is ok
 
 
 # ---------- esquecer ----------

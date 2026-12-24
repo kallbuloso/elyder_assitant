@@ -95,6 +95,22 @@ class HudBridge:
         self._call("focus", top.item.id)
         self._call("recall", edges)
 
+    # ---- memórias na tela (Slice 11) ----
+    def recalled(self, msg_id: str, facts: list[dict[str, str]]) -> None:
+        """Fatos ({id, text}) que a busca trouxe para a resposta `msg_id`; somam-se aos anteriores."""
+        self._call("addRecall", msg_id, facts)
+
+    def fact_gone(self, memory_id: str) -> None:
+        self._call("factGone", memory_id)
+
+    def forget_card(self, card: dict[str, str] | None) -> None:
+        """O cartão "Apagar este fato?" ({id, text, state, reason}); None fecha."""
+        self._call("setForgetCard", card, sticky=True)
+
+    def not_saved(self) -> None:
+        """O assistente disse que guardou algo, e nada foi gravado: a tela avisa."""
+        self._call("notSaved")
+
     def dim_recall(self) -> None:
         self._call("dimRecall")
 

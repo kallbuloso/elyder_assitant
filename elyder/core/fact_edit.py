@@ -13,6 +13,8 @@ from .contracts import MemoryHit
 
 MARGIN = 0.10       # vantagem de relevância para um fato ser "o" fato; calibrar na validação
 MAX_OPTIONS = 3
+SEARCH_K = 10       # a busca é larga; quem corta é `about_it`
+STRONG = 0.55       # sem palavra em comum (sinônimo, outro idioma), só uma relevância alta basta; calibrar
 CONFIRM_WORDS = 6   # uma confirmação é curta; frase longa é outro assunto
 
 _NOT = r"(?<!nao )(?<!nao me )(?<!nunca )(?<!don't )(?<!dont )(?<!not )(?<!never )"
@@ -37,6 +39,15 @@ _ORDINALS = (r"\b(primeir[oa]|first|(numero|opcao|number|option) (um|1|one))\b|^
              r"\b(terceir[oa]|third|(numero|opcao|number|option) (tres|3|three))\b|^\W*(o |a )?(tres|3|three)\W*$")
 _STOP = set("que com para por uma uns das dos ele ela isso esse essa este esta sobre usuario fato the user that this "
             "about and for his her their one".split())
+# palavras que não dizem o assunto: quase todo fato é uma "preferência" ou um "gosto" do usuário
+_GENERIC = _STOP | set(
+    "preferencia preferencias prefere prefiro preferir favorito favorita favoritos favoritas gosta gosto gostar amo ama "
+    "amar adoro adora memoria memorias registro registros informacao coisa fatos meu minha meus minhas seu sua tem tenho "
+    "ter nao sim mais agora verdade voce falei disse falou quero quer favor sem como esqueca esquece esquecer apague apaga "
+    "apagar remova remove remover delete deleta deletar exclua excluir tire tira corrija corrige corrigir atualize "
+    "atualiza troque troca trocar mude mudou preference preferences prefer prefers favorite favorites favourite like likes "
+    "love loves memory memories record fact facts my your have has had not now please actually forget erase correct update "
+    "change with without what said told".split())
 
 
 def plain(text: str) -> str:
@@ -79,6 +90,29 @@ def picked(user_text: str, options: tuple[MemoryHit, ...], option: int) -> bool:
     said_words = _words(user_text)
     score = [len(said_words & _words(h.item.content)) for h in options]
     return score[option - 1] > 0 and score.count(max(score)) == 1 and score[option - 1] == max(score)
+
+
+def about_it(hits: list[MemoryHit], *asked: str) -> list[MemoryHit]:
+    """Só os fatos que falam do assunto pedido. A busca sempre traz os mais próximos, mesmo quando
+    o fato pedido não existe: "apague o almoço" não pode oferecer "toma chá à noite"."""
+    said = _topics(*asked)
+    return [h for h in hits if h.relevance >= STRONG
+            or any(_same_word(a, b) for a in said for b in _topics(h.item.content))]
+
+
+def _topics(*texts: str) -> set[str]:
+    return {w for t in texts for w in re.findall(r"[a-z0-9]+", plain(t)) if len(w) > 2} - _GENERIC
+
+
+def _same_word(a: str, b: str) -> bool:
+    """Iguais, ou só com a terminação diferente (moro/mora, reunião/reuniões)."""
+    if a == b:
+        return True
+    short = min(len(a), len(b))
+    if short < 4 or abs(len(a) - len(b)) > 3:
+        return False
+    same = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), short)
+    return same >= short - (1 if short < 6 else 2)
 
 
 def candidates(hits: list[MemoryHit]) -> tuple[MemoryHit, ...]:

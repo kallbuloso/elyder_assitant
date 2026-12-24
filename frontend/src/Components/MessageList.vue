@@ -1,5 +1,6 @@
 <script setup>
 const chat = useChatStore()
+const facts = useFactsStore()
 const { t } = useI18n()
 const scroller = ref(null)
 
@@ -10,7 +11,7 @@ const onScroll = () => {
   stick = el.scrollHeight - el.scrollTop - el.clientHeight < 80
 }
 const toBottom = () => nextTick(() => stick && scroller.value && (scroller.value.scrollTop = scroller.value.scrollHeight))
-watch(() => [chat.messages.length, chat.messages.at(-1)?.text, chat.voice], toBottom)
+watch(() => [chat.messages.length, chat.messages.at(-1)?.text, chat.messages.at(-1)?.final, chat.voice, facts.card?.state], toBottom)
 watch(
   () => chat.messages,
   () => {

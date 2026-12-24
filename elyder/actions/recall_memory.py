@@ -1,4 +1,4 @@
-"""Busca memórias do usuário e acende no HUD as que foram usadas.
+"""Busca memórias do usuário e mostra na tela as que a busca trouxe.
 
 O que volta vai ao modelo como dado, nunca como instrução (ADR 0005, item 2). Memória fora do ar
 ou não configurada não é erro da conversa: o modelo recebe o estado e diz isso ao usuário.
@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from elyder.core.contracts import MemoryUnavailable
+from elyder.core.contracts import MemoryUnavailable, TurnInfo
 
 log = logging.getLogger("elyder.actions.recall_memory")
 
@@ -23,7 +23,8 @@ STATUS_TEXT = {
 }
 
 
-def recall_memory(parameters: dict[str, Any], memory: Any, hud: Any) -> dict[str, Any]:
+def recall_memory(parameters: dict[str, Any], memory: Any, hud: Any,
+                  turn: TurnInfo | None = None) -> dict[str, Any]:
     query = str(parameters.get("query", "")).strip()
     try:
         hits = memory.search(query)
@@ -31,6 +32,8 @@ def recall_memory(parameters: dict[str, Any], memory: Any, hud: Any) -> dict[str
         log.info("recall sem memória: %s", e.reason)
         return {"status": e.reason, "memories": "", "message": STATUS_TEXT.get(e.reason, STATUS_TEXT["unavailable"])}
     hud.show_recall(hits)
+    if turn and turn.on_recall:
+        turn.on_recall(hits)
     log.info("recall → %d memória(s)", len(hits))   # a pergunta e o conteúdo não vão para o log
     if not hits:
         return {"status": "ok", "memories": "", "message": "nenhuma memória encontrada; diga que não sabe"}

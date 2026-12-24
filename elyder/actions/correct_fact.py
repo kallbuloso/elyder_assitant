@@ -9,7 +9,7 @@ import logging
 from typing import Any
 
 from elyder.core.contracts import FactEdit, MemoryUnavailable, TurnInfo
-from elyder.core.fact_edit import asked_to_correct, candidates, confirmed, options_text, picked
+from elyder.core.fact_edit import SEARCH_K, about_it, asked_to_correct, candidates, confirmed, options_text, picked
 
 log = logging.getLogger("elyder.actions.correct_fact")
 
@@ -54,7 +54,10 @@ def correct_fact(parameters: dict[str, Any], memory: Any, turn: TurnInfo) -> dic
     if not new:
         return _out("needs_request")
     try:
-        found = candidates(memory.search(str(parameters.get("about", "")) or new))
+        about = str(parameters.get("about", "")) or new
+        hits = memory.search(about, SEARCH_K)
+        found = candidates(about_it(hits, about, turn.user_text))
+        log.info("correct_fact: %d achado(s), %d sobre o assunto", len(hits), len(found))
     except MemoryUnavailable as e:
         return _out(e.reason if e.reason in MESSAGES else "unavailable")
     if not found:
@@ -76,6 +79,8 @@ def _apply(hit: Any, new: str, memory: Any, turn: TurnInfo) -> dict[str, Any]:
     result = memory.correct(old.id, new, conversation_id=turn.conversation_id, turn_id=turn.turn_id)
     if result.status in ("saved", "unknown"):
         turn.on_written and turn.on_written()
+        if result.status == "saved" and turn.on_gone:
+            turn.on_gone(old.id)   # o texto antigo sai das listas da tela
         return _out("corrected", before=old.content, after=new) if result.status == "saved" else _out("unknown")
     return _out(result.reason if result.reason in MESSAGES else "not_saved")
 

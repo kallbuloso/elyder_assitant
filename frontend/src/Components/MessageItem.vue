@@ -51,6 +51,10 @@ const time = computed(() => {
         {{ copied ? t('message.copied') : t('message.copy') }}
       </button>
     </div>
+    <RecalledFacts
+      v-if="msg.final"
+      :msg-id="msg.id"
+    />
   </div>
 </template>
 

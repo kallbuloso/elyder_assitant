@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from elyder.core.contracts import FactEdit, MemoryUnavailable, TurnInfo
-from elyder.core.fact_edit import asked_to_forget, candidates, confirmed, options_text, picked
+from elyder.core.fact_edit import SEARCH_K, about_it, asked_to_forget, candidates, confirmed, options_text, picked
 
 log = logging.getLogger("elyder.actions.forget_fact")
 
@@ -19,7 +19,12 @@ MESSAGES = {
     "confirm": KEPT + "leia para o usuário o texto exato de `fact` e pergunte se pode apagar. Não tem volta",
     "choose": KEPT + "mais de um fato combina; leia as opções e pergunte qual, depois chame de novo com `option`",
     "needs_request": KEPT + "o usuário não pediu isso nesta fala. Não diga que apagou",
-    "not_found": KEPT + "não encontrei um fato sobre isso; diga isso ao usuário",
+    "not_found": KEPT + ("nenhum fato guardado fala disso (pode nunca ter sido guardado). Diga isso ao usuário, "
+                         "não ofereça apagar outro fato e, se o assunto não ficou claro, pergunte qual é"),
+    "already_forgotten": "o usuário já apagou esse fato pela tela; diga isso em poucas palavras e não o use mais",
+    "cancelled": KEPT + "o usuário cancelou o pedido na tela. Se ele quiser mesmo apagar, precisa pedir de novo",
+    "busy": "esse fato já está sendo apagado pela tela; diga isso ao usuário",
+    "changed": KEPT + "a conexão com a memória mudou; peça para o usuário repetir o pedido",
     "gone": "esse fato não existe mais na memória; diga isso ao usuário",
     "already_written": KEPT + "já mexi na memória neste turno; peça para o usuário repetir o pedido",
     "unknown": "não sei se apagou (a memória não respondeu a tempo); diga isso ao usuário",
@@ -42,9 +47,12 @@ def forget_fact(parameters: dict[str, Any], memory: Any, turn: TurnInfo) -> dict
         return _out("already_written")
 
     edit = turn.edit if turn.edit and turn.edit.op == "forget" else None
-    if edit and edit.confirm and confirmed(turn.user_text, edit.options[0].item.content):
+    yes = bool(edit and edit.confirm and confirmed(turn.user_text, edit.options[0].item.content))
+    if turn.forgotten and (yes or edit is None or not asked_to_forget(turn.user_text)):
+        return _out("already_forgotten")
+    if edit and yes:
         fact = edit.options[0].item
-        result = memory.forget(fact.id, fact.content)
+        result = turn.forget(edit) if turn.forget else memory.forget(fact.id, fact.content)
         if result.status in ("saved", "unknown"):
             turn.on_written and turn.on_written()
             return _out("forgotten" if result.status == "saved" else "unknown")
@@ -55,7 +63,10 @@ def forget_fact(parameters: dict[str, Any], memory: Any, turn: TurnInfo) -> dict
         found = (edit.options[int(option) - 1],)
     elif asked_to_forget(turn.user_text):
         try:
-            found = candidates(memory.search(str(parameters.get("about", ""))))
+            about = str(parameters.get("about", ""))
+            hits = memory.search(about, SEARCH_K)
+            found = candidates(about_it(hits, about, turn.user_text))
+            log.info("forget_fact: %d achado(s), %d sobre o assunto", len(hits), len(found))
         except MemoryUnavailable as e:
             return _out(e.reason if e.reason in MESSAGES else "unavailable")
     else:

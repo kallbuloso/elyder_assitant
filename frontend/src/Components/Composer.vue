@@ -34,6 +34,7 @@ useEventListener(window, 'keydown', (e) => {
 <template>
   <footer class="dock">
     <ConnectionBanner />
+    <ForgetCard />
     <StatusLine />
     <form
       class="composer"

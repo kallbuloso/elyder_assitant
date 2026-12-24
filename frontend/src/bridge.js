@@ -8,6 +8,7 @@
 import { useToast } from './composables/useToast'
 import { useChatStore } from './Stores/chat'
 import { useSettingsStore } from './Stores/settings'
+import { useFactsStore } from './Stores/facts'
 import { useMemoryStore } from './Stores/memory'
 import { i18n } from './locales/i18n'
 
@@ -17,13 +18,22 @@ const noop = () => {}
 
 export function installBridge(pinia) {
   store = useChatStore(pinia)
+  const facts = useFactsStore(pinia)
 
   window.hud = {
     setState: (s) => store.setVoice(s),
     setMic: (on) => store.setMic(on),
     setLevel: (v) => store.setLevel(v),
     chat: (id, role, text, final = true, via = '') => store.upsert(id, role, text, final, via),
-    setHistory: (turns) => store.setHistory(turns),
+    setHistory: (turns) => {
+      facts.reset() // as mensagens ganham ids novos
+      store.setHistory(turns)
+    },
+    // memórias na tela (Slice 11)
+    addRecall: (msgId, list) => facts.addRecall(msgId, list),
+    factGone: (id) => facts.gone(id),
+    setForgetCard: (card) => facts.setCard(card),
+    notSaved: () => useToast().notify({ type: 'warning', title: i18n.global.t('facts.notSavedTitle'), text: i18n.global.t('facts.notSaved'), duration: 10000 }),
     setConnection: (state, detail) => store.setConnection(state, detail),
     notify: (type, text, title) => useToast().notify({ type, text, title }),
     setMemoryState: (state) => memoryChanged(useMemoryStore(pinia), state),
@@ -93,7 +103,10 @@ export const api = {
   removeMemoryConnection: () => (store.appMode ? py().remove_memory_connection() : demo.removeMemory()),
   // conversa no Sofias Memory (Slice 09)
   setConversationSync: (on) => (store.appMode ? py().set_conversation_sync(on) : demo.setConversation(on)),
-  deleteServerConversations: () => (store.appMode ? py().delete_server_conversations() : demo.deleteConversations())
+  deleteServerConversations: () => (store.appMode ? py().delete_server_conversations() : demo.deleteConversations()),
+  // memórias na tela (Slice 11)
+  answerForget: (cardId, del) => (store.appMode ? py().answer_forget(cardId, del) : demo.answerForget(cardId, del)),
+  forgetFact: (id) => (store.appMode ? py().forget_fact(id) : demo.forgetFact(id))
 }
 
 const wait = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms))
@@ -197,6 +210,27 @@ const demo = {
     demo.conversation = { ...demo.conversation, available: false, checked: false, supported: false, can_delete: false }
     return wait(300, { ok: true, ...demo.memory, conversation: { ...demo.conversation } })
   },
+  // memórias na demonstração: "esqueça…" abre o cartão; um fato com "chá" falha, como fora do ar
+  facts: [
+    { id: 'd1', text: 'O usuário prefere café sem açúcar.' },
+    { id: 'd2', text: 'O usuário toma chá à noite.' }
+  ],
+  async forgetFact(id) {
+    await wait(900)
+    if (id === 'd2') return { ok: true, state: 'failed', reason: 'unavailable' }
+    demo.facts = demo.facts.filter((f) => f.id !== id)
+    window.hud.factGone(id)
+    return { ok: true, state: 'deleted', reason: '' }
+  },
+  async answerForget(cardId, del) {
+    const facts = useFactsStore()
+    if (!del) facts.setCard(null)
+    else {
+      const r = await demo.forgetFact(cardId)
+      if (facts.card?.id === cardId) facts.setCard({ ...facts.card, ...r, text: r.state === 'deleted' ? '' : facts.card.text })
+    }
+    return { ok: true }
+  },
   // sem Python não há áudio: devolve um WAV curto e silencioso
   sample: () => wait(900, { url: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=' }),
   toggleMic() {
@@ -208,9 +242,16 @@ const demo = {
     store.upsert(`${id}-u`, 'user', text, true, 'text')
     store.setVoice('thinking')
     clearTimeout(demo.timer)
+    const facts = useFactsStore()
+    facts.setCard(null)
     demo.timer = setTimeout(() => {
       store.setVoice('speaking')
-      const answer = 'Modo demonstração: no app, a resposta do Elyder aparece aqui e é falada.'
+      let answer = 'Modo demonstração: no app, a resposta do Elyder aparece aqui e é falada.'
+      const about = demo.facts.find((f) => f.text.includes(/chá/i.test(text) ? 'chá' : 'café'))
+      if (/esque[cç]|forget/i.test(text) && about) {
+        answer = `Achei este fato: ${about.text} Posso apagar?`
+        facts.setCard({ ...about, state: 'waiting', reason: '' })
+      } else if (/caf[eé]|ch[aá]|coffee|tea/i.test(text)) window.hud.addRecall(`${id}-a`, demo.facts)
       let i = 0
       const tick = setInterval(() => {
         i += 3
