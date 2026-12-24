@@ -28,6 +28,38 @@ export default {
     copy: 'Copy',
     copied: 'Copied'
   },
+  history: {
+    title: 'Past conversations',
+    reading: 'Past conversation',
+    back: 'Back to the list',
+    loading: 'Loading…',
+    empty: 'No past conversations. The ones sent to Sofias Memory and then cleared show up here.',
+    emptyConversation: 'Empty conversation',
+    untitled: 'Conversation',
+    messages: '1 message | {n} messages',
+    more: 'Show more',
+    previous: 'Show earlier',
+    retry: 'Try again',
+    connect: 'Open Connections',
+    you: 'You',
+    delete: 'Delete',
+    deleteThis: 'Delete: {title}',
+    deleteForever: 'Delete forever',
+    deleting: 'Deleting…',
+    cancel: 'Cancel',
+    sure: 'Delete this conversation? This can’t be undone. Facts saved to memory stay there.',
+    notDeleted: 'The conversation was not deleted.',
+    maybeDeleted: 'Not sure if the conversation was deleted.',
+    reason: {
+      notConfigured: 'To see past conversations, set up the Sofias Memory connection.',
+      unsupported: 'This Sofias Memory doesn’t offer this. Update the server.',
+      unavailable: 'Sofias Memory is offline. Try again when it’s back.',
+      rejected: 'Sofias Memory rejected the key. Change it in Settings → Connections.',
+      notListed: 'The list changed. Close and reopen the panel.',
+      gone: 'This conversation no longer exists on the server.',
+      unknown: 'Sofias Memory didn’t answer in time. You can try again.'
+    }
+  },
   facts: {
     consulted: '1 memory looked up | {n} memories looked up',
     forget: 'Forget',

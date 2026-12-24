@@ -1,5 +1,6 @@
 <script setup>
 const settings = useSettingsStore()
+const history = useHistoryStore()
 const { t } = useI18n()
 </script>
 
@@ -12,6 +13,21 @@ const { t } = useI18n()
     <span class="name">{{ settings.displayName }}</span>
     <span class="spacer" />
     <ConnectionChip v-if="settings.key.saved" />
+    <button
+      v-if="settings.key.saved"
+      type="button"
+      class="gear"
+      :aria-label="t('history.title')"
+      :title="t('history.title')"
+      aria-haspopup="dialog"
+      :aria-expanded="history.open"
+      @click="history.show()"
+    >
+      <AppIcon
+        icon="ri:history-line"
+        size="18"
+      />
+    </button>
     <button
       type="button"
       class="gear"

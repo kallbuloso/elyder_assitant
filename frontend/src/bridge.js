@@ -104,6 +104,11 @@ export const api = {
   // conversa no Sofias Memory (Slice 09)
   setConversationSync: (on) => (store.appMode ? py().set_conversation_sync(on) : demo.setConversation(on)),
   deleteServerConversations: () => (store.appMode ? py().delete_server_conversations() : demo.deleteConversations()),
+  // conversas antigas (Slice 12)
+  oldConversations: () => (store.appMode ? py().old_conversations() : demo.oldConversations()),
+  oldConversationTitles: (ids) => (store.appMode ? py().old_conversation_titles(ids) : demo.oldTitles(ids)),
+  readOldConversation: (id, offset) => (store.appMode ? py().read_old_conversation(id, offset) : demo.readOld(id, offset)),
+  deleteOldConversation: (id) => (store.appMode ? py().delete_old_conversation(id) : demo.deleteOld(id)),
   // memórias na tela (Slice 11)
   answerForget: (cardId, del) => (store.appMode ? py().answer_forget(cardId, del) : demo.answerForget(cardId, del)),
   forgetFact: (id) => (store.appMode ? py().forget_fact(id) : demo.forgetFact(id))
@@ -209,6 +214,43 @@ const demo = {
     demo.memory = { configured: false, url: '', key_saved: false, state: 'not_configured' }
     demo.conversation = { ...demo.conversation, available: false, checked: false, supported: false, can_delete: false }
     return wait(300, { ok: true, ...demo.memory, conversation: { ...demo.conversation } })
+  },
+  // conversas antigas na demonstração: 23; a primeira é longa, e a segunda não se deixa apagar.
+  // ?semservidor na URL mostra o painel fora do ar
+  old: Array.from({ length: 23 }, (_, i) => ({ id: `old${i}`, started: `2026-12-${String(23 - i).padStart(2, '0')}T10:0${i % 10}:00`, total: i === 2 ? 0 : i ? 6 : 130 })),
+  oldConversations: () =>
+    wait(
+      400,
+      new URLSearchParams(location.search).has('semservidor')
+        ? { ok: false, reason: 'unavailable' }
+        : { ok: true, can_delete: true, items: demo.old.map(({ id, started }) => ({ id, started })) }
+    ),
+  oldTitles: (ids) =>
+    wait(500, {
+      ok: true,
+      items: Object.fromEntries(
+        demo.old
+          .filter((c) => ids.includes(c.id))
+          .map((c) => [c.id, { title: c.total ? `Conversa de exemplo ${c.id.slice(3)}: o que falta para o lançamento do app?` : '', total: c.total }])
+      )
+    }),
+  readOld(id, offset) {
+    const { total, started } = demo.old.find((c) => c.id === id)
+    const end = total - offset
+    const from = Math.max(0, end - 100)
+    const messages = Array.from({ length: end - from }, (_, i) => from + i).map((n) => ({
+      id: `${id}-${n}`,
+      role: n % 2 ? 'assistant' : 'user',
+      text: n % 2 ? `Resposta ${n + 1}: falta revisar o design e publicar.` : `Pergunta ${n + 1}: o que falta?`,
+      ts: started,
+      via: 'voice'
+    }))
+    return wait(500, { ok: true, total, next: from ? total - from : null, messages })
+  },
+  deleteOld(id) {
+    if (id === 'old1') return wait(700, { ok: false, reason: 'unavailable' })
+    demo.old = demo.old.filter((c) => c.id !== id)
+    return wait(700, { ok: true })
   },
   // memórias na demonstração: "esqueça…" abre o cartão; um fato com "chá" falha, como fora do ar
   facts: [

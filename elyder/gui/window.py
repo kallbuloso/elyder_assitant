@@ -21,6 +21,7 @@ from ..providers.gemini_live import native_voice_error
 from ..api_key import check_key, clean_key, redact
 from ..core.audio import find_device, list_devices
 from ..memory.connection import MemoryConnection
+from ..memory.old_conversations import OldConversations
 from ..memory.session_sync import SessionSync
 from ..settings_db import AUDIO_KEYS, SettingsDB, validate
 from .bridge import HudBridge
@@ -90,6 +91,7 @@ class Api:
         self._runtime, self._hud = runtime, hud
         self._memory = memory
         self._sync = sync
+        self._old = OldConversations(sync) if sync else None
         self._loaded = False
         self._db, self._vault, self._check = db, vault, check
         self._prefs = settings.prefs() if settings else {}
@@ -282,6 +284,19 @@ class Api:
         if self._sync is None:
             return {"ok": False, "reason": "not_configured"}
         return self._sync.delete_all()
+
+    # ---- conversas antigas (Slice 12): reler e apagar uma ----
+    def old_conversations(self) -> dict[str, Any]:
+        return self._old.list() if self._old else {"ok": False, "reason": "not_configured"}
+
+    def old_conversation_titles(self, ids: Any) -> dict[str, Any]:
+        return self._old.titles(ids) if self._old else {"ok": True, "items": {}}
+
+    def read_old_conversation(self, session_id: Any, offset: Any = 0) -> dict[str, Any]:
+        return self._old.read(str(session_id), offset) if self._old else {"ok": False, "reason": "not_configured"}
+
+    def delete_old_conversation(self, session_id: Any) -> dict[str, Any]:
+        return self._old.delete(str(session_id)) if self._old else {"ok": False, "reason": "not_configured"}
 
     # ---- memórias na tela (Slice 11): só o que o app mostrou pode ser apagado ----
     def answer_forget(self, card_id: Any, delete: Any) -> dict[str, Any]:

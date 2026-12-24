@@ -72,7 +72,8 @@ class SessionsServer:
         sid = str(uuid.uuid4())
         self.clock += 1
         self.sessions[sid] = {"session_uuid": sid, "session_id": session_id, "name": "x", "status": status,
-                              "metadata": {"app": app}, "updated_at": f"2026-12-17T10:00:{self.clock:02d}"}
+                              "metadata": {"app": app}, "created_at": f"2026-12-17T10:00:{self.clock:02d}+00:00",
+                              "updated_at": f"2026-12-17T10:00:{self.clock:02d}"}
         self.entries[sid] = [{"entry_id": str(uuid.uuid4()), "session_uuid": sid, "created_at": "2026-12-17T10:00:00",
                               **e} for e in entries]
         return sid

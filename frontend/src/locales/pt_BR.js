@@ -28,6 +28,38 @@ export default {
     copy: 'Copiar',
     copied: 'Copiado'
   },
+  history: {
+    title: 'Conversas antigas',
+    reading: 'Conversa antiga',
+    back: 'Voltar à lista',
+    loading: 'Carregando…',
+    empty: 'Nenhuma conversa antiga. Aqui aparecem as que foram enviadas ao Sofias Memory e depois limpas.',
+    emptyConversation: 'Conversa vazia',
+    untitled: 'Conversa',
+    messages: '1 mensagem | {n} mensagens',
+    more: 'Mostrar mais',
+    previous: 'Mostrar anteriores',
+    retry: 'Tentar de novo',
+    connect: 'Abrir Conexões',
+    you: 'Você',
+    delete: 'Apagar',
+    deleteThis: 'Apagar: {title}',
+    deleteForever: 'Apagar para sempre',
+    deleting: 'Apagando…',
+    cancel: 'Cancelar',
+    sure: 'Apagar esta conversa? Não tem volta. Os fatos guardados na memória continuam lá.',
+    notDeleted: 'A conversa não foi apagada.',
+    maybeDeleted: 'Não sei se a conversa foi apagada.',
+    reason: {
+      notConfigured: 'Para ver conversas antigas, configure a conexão com o Sofias Memory.',
+      unsupported: 'Este Sofias Memory não oferece esta função. Atualize o servidor.',
+      unavailable: 'O Sofias Memory está fora do ar. Tente de novo quando ele voltar.',
+      rejected: 'O Sofias Memory recusou a chave. Troque-a em Configurações → Conexões.',
+      notListed: 'A lista mudou. Feche e abra o painel.',
+      gone: 'Esta conversa não existe mais no servidor.',
+      unknown: 'O Sofias Memory não respondeu a tempo. Pode tentar de novo.'
+    }
+  },
   facts: {
     consulted: '1 memória consultada | {n} memórias consultadas',
     forget: 'Esquecer',

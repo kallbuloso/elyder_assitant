@@ -15,6 +15,7 @@ const settings = useSettingsStore()
       <Composer />
     </template>
     <SettingsDialog />
+    <HistoryPanel />
   </div>
 </template>
 

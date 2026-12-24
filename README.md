@@ -112,6 +112,7 @@ Organizada no estilo do Jarvis (pastas por responsabilidade), dentro do pacote `
 | `elyder/memory/sofias.py` | Cliente do Sofias Memory (Cognitive Memory v1): sem redirecionamento, prazo total, chave protegida, pausa depois de falha. |
 | `elyder/memory/connection.py` | Conexão: endereço no banco, chave no Cofre, testa antes de salvar e troca a memória em uso. |
 | `elyder/memory/session_sync.py` | Conversa como Session no Sofias Memory: fila em ordem, reconciliação ao abrir, restauração, arquivar e apagar. |
+| `elyder/memory/old_conversations.py` | Conversas antigas: listar, ler e apagar uma, só as que o app listou. |
 | `elyder/memory/router.py` + `none.py` | A memória em uso (troca sem reconectar) e o "sem memória". |
 | `elyder/memory/fake.py` | Memória de exemplo, só para os testes. |
 | `elyder/gui/bridge.py` | Python → JS numa thread própria; nível de áudio coalescido a ~25 Hz. |
@@ -172,6 +173,15 @@ dar um motivo ao modelo, levante `ActionError(code, message)` com texto seu.
 - **Aviso "Nada foi guardado na memória":** aparece quando o assistente diz que guardou algo e o app
   não gravou nada naquele turno.
 - O assistente não vê o clique e pode ainda citar o fato, pelo histórico da conversa.
+
+### Conversas antigas
+
+O ícone de histórico, ao lado da engrenagem, lista as conversas que foram enviadas ao Sofias Memory,
+da mais nova para a mais velha e sem a atual. Clicar abre a conversa só para leitura; nada muda na
+conversa atual, e o assistente não recebe o texto. **Apagar** remove uma conversa do servidor para
+sempre, com um segundo clique; os fatos guardados na memória continuam. O título é o começo da sua
+primeira mensagem. A hora é a de chegada ao servidor: mensagens enviadas com atraso mostram a hora
+do envio. (`elyder/memory/old_conversations.py`)
 
 ## Contrato da interface (`window.hud`)
 

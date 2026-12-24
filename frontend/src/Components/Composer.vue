@@ -3,6 +3,7 @@ import { api } from '@/bridge'
 
 const chat = useChatStore()
 const settings = useSettingsStore()
+const history = useHistoryStore()
 const { t } = useI18n()
 const text = ref('')
 const input = ref(null)
@@ -24,7 +25,7 @@ const onKeydown = (e) => {
 
 // Espaço fora de campos de texto liga/desliga o microfone (push-to-talk)
 useEventListener(window, 'keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || chat.blocked || settings.open) return
+  if (e.code !== 'Space' || e.repeat || chat.blocked || settings.open || history.open) return
   if (/INPUT|TEXTAREA|BUTTON|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return
   e.preventDefault()
   api.toggleMic()
